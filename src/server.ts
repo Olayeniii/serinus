@@ -7,6 +7,7 @@ import { loadSkillPath, validateInlineFiles } from "./load.ts";
 import { scanFiles, mergeDynamic } from "./scanner.ts";
 import { runDynamic } from "./dynamic.ts";
 import { SandcoveryClient } from "./sandcovery.ts";
+import { handleMcpRequest, type JsonRpcRequest } from "./mcp-core.ts";
 import type { SkillFile } from "./types.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -23,7 +24,7 @@ function json(res: import("node:http").ServerResponse, status: number, body: unk
   res.end(JSON.stringify(body));
 }
 
-async function readBody(req: import("node:http").IncomingMessage): Promise<Record<string, unknown>> {
+async function readBodyText(req: import("node:http").IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
@@ -31,7 +32,11 @@ async function readBody(req: import("node:http").IncomingMessage): Promise<Recor
     if (size > MAX_BODY) throw new Error("request body too large (max 1 MiB)");
     chunks.push(chunk as Buffer);
   }
-  const text = Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function readBody(req: import("node:http").IncomingMessage): Promise<Record<string, unknown>> {
+  const text = await readBodyText(req);
   return text ? (JSON.parse(text) as Record<string, unknown>) : {};
 }
 
@@ -83,6 +88,47 @@ const server = createServer(async (req, res) => {
         }
       }
       json(res, 200, report);
+      return;
+    }
+
+    // Public streamable-HTTP MCP endpoint (stateless, JSON responses, no SSE).
+    // Security boundary: allowPath=false — callers send files inline; the
+    // endpoint never reads the server filesystem.
+    if (url.pathname === "/mcp") {
+      if (req.method !== "POST") {
+        res.writeHead(405, { Allow: "POST", "Content-Type": "application/json" });
+        res.end(JSON.stringify({
+          jsonrpc: "2.0", id: null,
+          error: { code: -32000, message: "SkillCanary MCP is stateless: POST JSON-RPC requests to /mcp (no SSE stream)." },
+        }));
+        return;
+      }
+      const contentType = req.headers["content-type"] ?? "";
+      if (contentType && !contentType.includes("application/json")) {
+        json(res, 415, {
+          jsonrpc: "2.0", id: null,
+          error: { code: -32600, message: `unsupported content type: ${contentType}; send application/json` },
+        });
+        return;
+      }
+      let request: JsonRpcRequest;
+      try {
+        request = JSON.parse(await readBodyText(req)) as JsonRpcRequest;
+      } catch {
+        json(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error: body must be one JSON-RPC request" } });
+        return;
+      }
+      if (Array.isArray(request) || typeof request !== "object" || request === null) {
+        json(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request: batch requests are not supported; send one JSON-RPC request" } });
+        return;
+      }
+      const response = await handleMcpRequest(request, { allowPath: false });
+      if (response === null) {
+        res.writeHead(202, { "Cache-Control": "no-store" });
+        res.end();
+        return;
+      }
+      json(res, 200, response);
       return;
     }
 
