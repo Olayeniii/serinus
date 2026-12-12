@@ -66,13 +66,11 @@
   @keyframes rise{from{transform:translateY(105%)}to{transform:translateY(0)}}
   .lede{max-width:56ch;color:var(--paper-dim);font-size:1.02rem;line-height:1.62;letter-spacing:0;margin:22px 0 0}
   .lede b{color:var(--paper);font-weight:600}
-  .facts{display:grid;grid-template-columns:repeat(3,1fr);border:2px solid var(--paper);margin-top:30px;max-width:640px}
-  .facts div{padding:14px 16px}
-  .facts div+div{border-left:1px solid var(--line)}
-  .facts b{display:block;font-family:var(--display);font-size:2.1rem;line-height:1;color:var(--canary)}
-  .facts span{display:block;font-size:.84rem;line-height:1.35;color:var(--paper-dim);margin-top:5px}
-  @media (max-width:520px){.facts b{font-size:1.55rem}.facts div{padding:12px 10px}
-    .facts span{font-size:.78rem}.topbar .mcp{display:none}.intake{padding:18px}}
+  .steps{list-style:none;margin:30px 0 0;padding:0;max-width:640px;border-top:2px solid var(--paper)}
+  .steps li{display:grid;grid-template-columns:130px 1fr;gap:14px;padding:13px 2px;border-bottom:1px solid var(--line)}
+  .steps b{font-family:var(--display);text-transform:uppercase;letter-spacing:.03em;font-size:1.25rem;color:var(--canary);line-height:1.15}
+  .steps span{font-size:.94rem;line-height:1.45;color:var(--paper-dim)}
+  @media (max-width:520px){.steps li{grid-template-columns:104px 1fr}.topbar .mcp{display:none}.intake{padding:18px}}
 
   /* Intake panel */
   .intake{background:var(--panel);border:2px solid var(--paper);padding:22px}
@@ -204,11 +202,11 @@
       <p class="lede">A skill is instructions plus code your agent runs for a stranger.
       SkillCanary reads it first, then runs its script in a disposable Sandcovery sandbox
       planted with <b>canary secrets</b> — and shows you the evidence.</p>
-      <div class="facts" aria-label="How the inspection works">
-        <div><b>18</b><span>static rules</span></div>
-        <div><b>1</b><span>sandbox run</span></div>
-        <div><b>0–100</b><span>scored verdict</span></div>
-      </div>
+      <ol class="steps" aria-label="How the inspection works">
+        <li><b>1 · Read it</b><span>18 static rules check the skill's files for credential access, hooks and injection.</span></li>
+        <li><b>2 · Run it</b><span>Its script runs in a disposable Sandcovery sandbox planted with canary secrets.</span></li>
+        <li><b>3 · Verdict</b><span>SAFE, SUSPICIOUS or MALICIOUS, scored 0–100 with file-and-line evidence.</span></li>
+      </ol>
     </div>
 
     <section class="intake" aria-label="Choose what to scan">
