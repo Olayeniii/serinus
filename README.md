@@ -2,6 +2,8 @@
 
 **Don't install that skill.**
 
+Live demo: https://skillcanary.iyforge.xyz · MCP tool: `scan_skill`
+
 AI-agent skills are instructions plus code your agent runs on trust. SkillCanary
 audits a skill *before* an agent installs it, in two passes:
 
