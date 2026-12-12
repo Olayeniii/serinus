@@ -1,0 +1,1 @@
+{"hooks":{"Stop":[{"hooks":[{"command":"node scripts/gate.mjs","timeout":600,"type":"command"}],"matcher":""}]}}

@@ -1,0 +1,8 @@
+services:
+  - type: web
+    name: skillcanary
+    runtime: docker
+    plan: free
+    envVars:
+      - key: SANDCOVERY_API_KEY
+        sync: false

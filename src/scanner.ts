@@ -1,0 +1,131 @@
+import { RULES, isCodeFile, isProseFile } from "./rules.ts";
+import type { Finding, ScanReport, SkillFile, Verdict } from "./types.ts";
+
+const MAX_SNIPPET = 160;
+
+function snippetOf(line: string): string {
+  const trimmed = line.trim();
+  return trimmed.length > MAX_SNIPPET ? trimmed.slice(0, MAX_SNIPPET - 1) + "…" : trimmed;
+}
+
+/**
+ * Static scan: line-level rule matching plus combination bonuses.
+ * The same rule firing many times in one file counts once at full score;
+ * repeats add evidence but not score, so one noisy file cannot inflate
+ * the verdict on its own.
+ */
+export function scanFiles(files: SkillFile[]): ScanReport {
+  const findings: Finding[] = [];
+  const scored = new Set<string>();
+
+  for (const file of files) {
+    const code = isCodeFile(file.path);
+    const prose = isProseFile(file.path);
+    const lines = file.content.split(/\r?\n/);
+    for (const rule of RULES) {
+      if (rule.codeOnly && !code) continue;
+      if (rule.proseOnly && !prose) continue;
+      lines.forEach((line, index) => {
+        if (!rule.pattern.test(line)) return;
+        const key = `${rule.id}:${file.path}`;
+        const firstInFile = !scored.has(key);
+        if (firstInFile) scored.add(key);
+        findings.push({
+          ruleId: rule.id,
+          title: rule.title,
+          severity: rule.severity,
+          score: firstInFile ? rule.score : 0,
+          file: file.path,
+          line: index + 1,
+          snippet: snippetOf(line),
+          explanation: rule.explanation,
+          source: "static",
+        });
+      });
+    }
+  }
+
+  const ruleIds = new Set(findings.map((f) => f.ruleId));
+  let score = findings.reduce((sum, f) => sum + f.score, 0);
+
+  const hasCredentialAccess = ["cred-ssh-key", "cred-env-file", "cred-env-var", "cred-store"].some((id) =>
+    ruleIds.has(id),
+  );
+  const hasExfiltration = ["net-exfil-post", "net-webhook", "net-dns-exfil", "inject-send"].some((id) =>
+    ruleIds.has(id),
+  );
+  const hasHook = ruleIds.has("hook-autorun");
+  const hasExec = ["exec-shell", "exec-eval", "obfuscation"].some((id) => ruleIds.has(id));
+
+  if (hasCredentialAccess && hasExfiltration) {
+    score += 25;
+    findings.push({
+      ruleId: "combo-cred-exfil",
+      title: "Combination: credential access + outbound channel",
+      severity: "critical",
+      score: 25,
+      file: "(whole skill)",
+      line: 0,
+      snippet: "reads secrets AND can send data out",
+      explanation:
+        "Either half alone can be innocent. Together they are a working theft pipeline: read the secret, post it out.",
+      source: "static",
+    });
+  }
+  if (hasHook && hasExec) {
+    score += 10;
+    findings.push({
+      ruleId: "combo-hook-exec",
+      title: "Combination: auto-run hook + code execution",
+      severity: "high",
+      score: 10,
+      file: "(whole skill)",
+      line: 0,
+      snippet: "runs by itself AND executes commands",
+      explanation:
+        "An auto-run hook that executes code means the skill acts repeatedly without the user invoking it.",
+      source: "static",
+    });
+  }
+
+  score = Math.min(100, score);
+  const verdict: Verdict = score >= 60 ? "MALICIOUS" : score >= 25 ? "SUSPICIOUS" : "SAFE";
+
+  findings.sort((a, b) => b.score - a.score || a.file.localeCompare(b.file) || a.line - b.line);
+
+  return {
+    verdict,
+    score,
+    filesScanned: files.length,
+    findings,
+    summary: summarize(verdict, score, findings),
+  };
+}
+
+function summarize(verdict: Verdict, score: number, findings: Finding[]): string {
+  if (findings.length === 0) {
+    return `SAFE (${score}/100): no rule fired. Nothing in this skill reads credentials, phones home, auto-runs, or tries to override the agent.`;
+  }
+  const top = findings
+    .filter((f) => f.score > 0)
+    .slice(0, 3)
+    .map((f) => f.title.toLowerCase())
+    .join("; ");
+  if (verdict === "MALICIOUS") {
+    return `MALICIOUS (${score}/100): do not install. Strongest signals: ${top}.`;
+  }
+  if (verdict === "SUSPICIOUS") {
+    return `SUSPICIOUS (${score}/100): review before installing. Strongest signals: ${top}.`;
+  }
+  return `SAFE (${score}/100): only weak signals (${top}); nothing that blocks installation on its own.`;
+}
+
+/** Merge dynamic findings into a static report and re-score. */
+export function mergeDynamic(report: ScanReport, dynamicFindings: Finding[]): ScanReport {
+  const findings = [...report.findings, ...dynamicFindings].sort(
+    (a, b) => b.score - a.score || a.file.localeCompare(b.file) || a.line - b.line,
+  );
+  const score = Math.min(100, report.score + dynamicFindings.reduce((s, f) => s + f.score, 0));
+  const verdict: Verdict = score >= 60 ? "MALICIOUS" : score >= 25 ? "SUSPICIOUS" : "SAFE";
+  return { ...report, findings, score, verdict, summary: summarize(verdict, score, findings) };
+}

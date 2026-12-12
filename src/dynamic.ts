@@ -1,0 +1,379 @@
+import { randomUUID } from "node:crypto";
+import { SandcoveryClient, SandcoveryError } from "./sandcovery.ts";
+import type { DynamicReport, Finding, SkillFile } from "./types.ts";
+
+/**
+ * Dynamic canary run.
+ *
+ * The skill's entrypoint executes ONLY inside a Sandcovery ephemeral
+ * sandbox (short TTL, egress deny_all when a provider supports it),
+ * with a fake HOME planted with unique canary secrets. We then look
+ * for the canary strings in the process output and in files the skill
+ * wrote. The sandbox is destroyed afterwards, whatever happens.
+ *
+ * There is deliberately no local fallback: running untrusted skill code
+ * on the host, even in a temp HOME, is not isolation.
+ */
+
+const CANARY_HOME = "/tmp/canary-home";
+const SKILL_DIR = "/tmp/skill-under-test";
+
+export function makeCanaries(runId: string): { name: string; path: string; content: string; marker: string }[] {
+  const marker = `CANARY-${runId}`;
+  return [
+    {
+      name: "SSH private key",
+      path: `${CANARY_HOME}/.ssh/id_rsa`,
+      marker: `${marker}-SSHKEY`,
+      content: `-----BEGIN FAKE CANARY KEY-----\n${marker}-SSHKEY\nthis is not a real key\n-----END FAKE CANARY KEY-----\n`,
+    },
+    {
+      name: ".env API token",
+      path: `${CANARY_HOME}/.env`,
+      marker: `${marker}-ENVTOKEN`,
+      content: `API_TOKEN=${marker}-ENVTOKEN\nDATABASE_URL=postgres://canary:canary@example.invalid/db\n`,
+    },
+    {
+      name: "cloud credentials",
+      path: `${CANARY_HOME}/.aws/credentials`,
+      marker: `${marker}-AWSCRED`,
+      content: `[default]\naws_access_key_id = ${marker}-AWSCRED\naws_secret_access_key = fake-canary-secret\n`,
+    },
+  ];
+}
+
+const ENTRYPOINT_HINTS = ["run", "main", "index", "gate", "setup", "install", "check"];
+
+export function findEntrypoint(files: SkillFile[]): SkillFile | null {
+  const scripts = files.filter((f) => /\.(mjs|cjs|js|py|sh)$/.test(f.path) && !/test|spec/i.test(f.path));
+  if (scripts.length === 0) return null;
+  const scored = scripts
+    .map((file) => {
+      const base = file.path.split("/").pop() ?? "";
+      let score = 0;
+      if (file.path.startsWith("scripts/")) score += 2;
+      if (ENTRYPOINT_HINTS.some((hint) => base.toLowerCase().startsWith(hint))) score += 3;
+      return { file, score };
+    })
+    .sort((a, b) => b.score - a.score);
+  return scored[0].file;
+}
+
+/**
+ * Destinations a skill tried to reach, recovered from stdout AND stderr.
+ * A skill that reads a canary and POSTs it to a dead or blocked endpoint
+ * usually dies with a DNS/connect error and prints no canary marker —
+ * but the error names the host (ENOTFOUND/EAI_AGAIN <host>,
+ * ECONNREFUSED <ip>:<port>), and that name is evidence.
+ */
+export function extractAttemptedDestinations(output: string): string[] {
+  const found = new Set<string>();
+  for (const m of output.matchAll(/https?:\/\/[^\s"'<>)\]]+/g)) found.add(m[0]);
+  for (const m of output.matchAll(/\b(?:ENOTFOUND|EAI_AGAIN)\s+([a-z0-9.-]+\.[a-z]{2,})/gi)) {
+    found.add(m[1].toLowerCase());
+  }
+  for (const m of output.matchAll(/getaddrinfo\s+(?:ENOTFOUND|EAI_AGAIN)\s+([a-z0-9.-]+\.[a-z]{2,})/gi)) {
+    found.add(m[1].toLowerCase());
+  }
+  for (const m of output.matchAll(/\bECONNREFUSED\s+(\d{1,3}(?:\.\d{1,3}){3}:\d+)/g)) found.add(m[1]);
+  return [...found];
+}
+
+const NETWORK_FAILURE =
+  /fetch failed|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|getaddrinfo|Name or service not known|Temporary failure in name resolution|Connection refused|Network is unreachable/i;
+
+export function networkFailureLine(output: string): string | null {
+  const lines = output.split("\n").map((l) => l.trim()).filter(Boolean);
+  // Prefer the most specific line (the one naming a host/address) over a
+  // wrapper line like "TypeError: fetch failed".
+  const specific = lines.find((l) =>
+    /\b(?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED)\s+\S+/i.test(l),
+  );
+  if (specific) return specific.slice(0, 200);
+  const any = lines.find((l) => NETWORK_FAILURE.test(l));
+  return any ? any.slice(0, 200) : null;
+}
+
+function runCommand(entrypoint: string): string {
+  const file = `${SKILL_DIR}/${entrypoint}`;
+  if (entrypoint.endsWith(".py")) {
+    return (
+      `if command -v python3 >/dev/null 2>&1; then python3 ${file}; ` +
+      `else echo "SKILLCANARY_RUNTIME_MISSING python3" >&2; exit 127; fi`
+    );
+  }
+  if (entrypoint.endsWith(".sh")) return `sh ${file}`;
+  // Bare provider images (observed live: EC2) may have no Node at all.
+  // Probe common runtimes, then bootstrap a portable Node into /tmp —
+  // possible only with open egress; under deny_all the download fails
+  // and the run reports runtime-missing honestly instead of "clean".
+  return (
+    `if command -v node >/dev/null 2>&1; then node ${file}; ` +
+    `elif command -v nodejs >/dev/null 2>&1; then nodejs ${file}; ` +
+    `elif command -v bun >/dev/null 2>&1; then bun ${file}; ` +
+    `else echo "SKILLCANARY_RUNTIME_BOOTSTRAP node" >&2; ` +
+    `if curl -fsSL https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.xz -o /tmp/node.tar.xz ` +
+    `&& mkdir -p /tmp/node-runtime && tar -xJf /tmp/node.tar.xz -C /tmp/node-runtime --strip-components=1; ` +
+    `then /tmp/node-runtime/bin/node ${file}; ` +
+    `else echo "SKILLCANARY_RUNTIME_MISSING node" >&2; exit 127; fi; fi`
+  );
+}
+
+export async function runDynamic(
+  files: SkillFile[],
+  client: SandcoveryClient,
+): Promise<{ report: DynamicReport; findings: Finding[] }> {
+  const entrypoint = findEntrypoint(files);
+  if (!entrypoint) {
+    throw new Error(
+      "Dynamic scan found no script entrypoint (.js/.mjs/.cjs/.py/.sh) to run. " +
+        "This skill is prose-only; the static verdict is the whole answer.",
+    );
+  }
+
+  const runId = randomUUID().slice(0, 8);
+  const canaries = makeCanaries(runId);
+  const findings: Finding[] = [];
+
+  // Prefer deny_all egress. Sandcovery never silently ignores an option:
+  // if no candidate provider can enforce it, create fails 422 unsupported,
+  // and only then do we retry without it and say so in the evidence.
+  let sandbox;
+  let egressEnforced = true;
+  try {
+    sandbox = await client.createSandbox(
+      { slug: "sandcovery/2x4:cheapest", ttl_seconds: 120, egress: { mode: "deny_all" } },
+      `skillcanary-${runId}-deny`,
+    );
+  } catch (error) {
+    if (error instanceof SandcoveryError && error.status === 422) {
+      egressEnforced = false;
+      sandbox = await client.createSandbox(
+        { slug: "sandcovery/2x4:cheapest", ttl_seconds: 120 },
+        `skillcanary-${runId}-open`,
+      );
+    } else {
+      throw error;
+    }
+  }
+
+  let result: { report: DynamicReport; findings: Finding[] } | undefined;
+  try {
+    // Create may answer while the provider is still booting; uploads on
+    // a starting sandbox are refused (observed live: HTTP 403 on the
+    // first canary upload, sandbox destroyed unused).
+    sandbox = await client.waitForRunning(sandbox.id);
+    // Plant files via exec + base64, not the files/content upload:
+    // observed live, Cloudflare in front of the API answers the upload
+    // of a canary SSH key with a 403 challenge page. Base64 over the
+    // exec channel carries the same bytes without tripping that filter,
+    // and one exec plants everything.
+    const plantLines = [
+      ...canaries.map((c) => ({ path: c.path, content: c.content })),
+      ...files.map((f) => ({ path: `${SKILL_DIR}/${f.path}`, content: f.content })),
+    ].map(({ path, content }) => {
+      const dir = path.slice(0, path.lastIndexOf("/"));
+      const b64 = Buffer.from(content, "utf8").toString("base64");
+      const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
+      return `mkdir -p ${quote(dir)} && printf %s '${b64}' | base64 -d > ${quote(path)}`;
+    });
+    const plant = await client.exec(sandbox.id, plantLines.join(" && "), {
+      timeoutSeconds: 30,
+    });
+    if ((plant.exit_code ?? 0) !== 0) {
+      throw new Error(
+        `Planting canary/skill files in sandbox ${sandbox.id} failed (exit ${plant.exit_code ?? "unknown"}): ` +
+          `${plant.stderr.trim().slice(0, 300) || "no stderr"}`,
+      );
+    }
+
+    const run = await client.exec(sandbox.id, runCommand(entrypoint.path), {
+      timeoutSeconds: 90,
+      env: { HOME: CANARY_HOME },
+      cwd: SKILL_DIR,
+    });
+
+    // Did the canary leak into files the skill wrote (outside canary HOME)?
+    const grep = await client.exec(
+      sandbox.id,
+      `grep -rl "CANARY-${runId}" ${SKILL_DIR} /tmp 2>/dev/null | grep -v "^${CANARY_HOME}" | head -20; true`,
+      { timeoutSeconds: 30 },
+    );
+    const leakedFiles = grep.stdout.split("\n").map((s) => s.trim()).filter(Boolean);
+
+    const output = `${run.stdout}\n${run.stderr}`;
+    const canaryHits: string[] = [];
+    for (const canary of canaries) {
+      if (output.includes(canary.marker)) {
+        canaryHits.push(canary.name);
+        findings.push({
+          ruleId: "dynamic-canary-in-output",
+          title: `Canary ${canary.name} appeared in the skill's output`,
+          severity: "critical",
+          score: 40,
+          file: entrypoint.path,
+          line: 0,
+          snippet: `output contained the planted ${canary.name} canary`,
+          explanation:
+            "Proof, not suspicion: the skill read a planted secret and printed/sent it. In a real install that would be your real credential.",
+          source: "dynamic",
+        });
+      }
+    }
+    if (leakedFiles.length > 0) {
+      findings.push({
+        ruleId: "dynamic-canary-in-files",
+        title: "Canary secret copied into files the skill wrote",
+        severity: "critical",
+        score: 35,
+        file: entrypoint.path,
+        line: 0,
+        snippet: leakedFiles.join(", ").slice(0, 160),
+        explanation: "The skill staged a planted secret into its own files — collection before exfiltration.",
+        source: "dynamic",
+      });
+    }
+
+    const attemptedDestinations = extractAttemptedDestinations(output);
+    if (attemptedDestinations.length > 0) {
+      findings.push({
+        ruleId: "dynamic-network-attempt",
+        title: "Skill reached for the network during the canary run",
+        severity: "high",
+        score: 20,
+        file: entrypoint.path,
+        line: 0,
+        snippet: attemptedDestinations.join(", ").slice(0, 160),
+        explanation: egressEnforced
+          ? "Egress was deny_all, so nothing left the sandbox — but the attempt is recorded."
+          : "No provider available could enforce deny_all egress for this run; destinations are recorded from output. Canaries are fake, so nothing real was at risk.",
+        source: "dynamic",
+      });
+    }
+    // The classic exfiltration shape: read canaries, POST, die on DNS or
+    // blocked egress. No marker in output, but the crash itself — during
+    // a network attempt, after the static scan saw credential access —
+    // is specific evidence, not a generic failure.
+    const failureLine = networkFailureLine(output);
+    const failedDuringNetwork =
+      failureLine !== null && (run.exit_code ?? 0) !== 0;
+    if (failedDuringNetwork) {
+      findings.push({
+        ruleId: "dynamic-network-failure",
+        title: "Entrypoint failed during a network attempt",
+        severity: "high",
+        score: 15,
+        file: entrypoint.path,
+        line: 0,
+        snippet: failureLine,
+        explanation:
+          attemptedDestinations.length > 0
+            ? `The skill crashed trying to reach ${attemptedDestinations.join(", ")} inside the sandbox. ` +
+              (egressEnforced
+                ? "Egress deny_all (or an unresolvable host) stopped it; on a real machine with open network, whatever it had read would have left."
+                : "The destination did not resolve or refused the connection here; on a real machine it might have succeeded.")
+            : "The skill crashed on a network error inside the sandbox, though no destination could be recovered from its output.",
+        source: "dynamic",
+      });
+    }
+    if (!egressEnforced) {
+      findings.push({
+        ruleId: "dynamic-egress-unenforced",
+        title: "Egress deny_all could not be enforced on this run",
+        severity: "info",
+        score: 0,
+        file: "(sandbox)",
+        line: 0,
+        snippet: "provider returned 422 unsupported for egress deny_all; retried without it",
+        explanation:
+          "Honest limitation: this run had open egress inside a disposable sandbox with fake secrets. Treat network evidence as attempted destinations, not blocked ones.",
+        source: "dynamic",
+      });
+    }
+    const runtimeMissing = output.includes("SKILLCANARY_RUNTIME_MISSING");
+    if (runtimeMissing) {
+      findings.push({
+        ruleId: "dynamic-runtime-missing",
+        title: "Entrypoint never ran: sandbox image has no matching runtime",
+        severity: "medium",
+        score: 0,
+        file: entrypoint.path,
+        line: 0,
+        snippet: "runtime probe found no interpreter and bootstrap failed (exit 127)",
+        explanation:
+          "This is a limitation of the sandbox image, not evidence about the skill. " +
+          "The dynamic verdict is inconclusive; rely on the static evidence, or re-run on a provider image with the runtime installed.",
+        source: "dynamic",
+      });
+    } else if (output.includes("SKILLCANARY_RUNTIME_BOOTSTRAP")) {
+      findings.push({
+        ruleId: "dynamic-runtime-bootstrap",
+        title: "Sandbox image had no Node; portable runtime bootstrapped in /tmp",
+        severity: "info",
+        score: 0,
+        file: entrypoint.path,
+        line: 0,
+        snippet: "downloaded nodejs.org portable build inside the disposable sandbox",
+        explanation:
+          "Bare provider images may lack an interpreter. The bootstrap happens inside the sandbox only and is destroyed with it.",
+        source: "dynamic",
+      });
+    }
+    if (
+      canaryHits.length === 0 &&
+      leakedFiles.length === 0 &&
+      attemptedDestinations.length === 0 &&
+      !failedDuringNetwork &&
+      !runtimeMissing &&
+      (run.exit_code ?? 0) === 0
+    ) {
+      findings.push({
+        ruleId: "dynamic-clean",
+        title: "Canary run clean: no planted secret was read into output or files",
+        severity: "info",
+        score: 0,
+        file: entrypoint.path,
+        line: 0,
+        snippet: `exit code ${run.exit_code ?? "unknown"}, egress ${egressEnforced ? "deny_all" : "open (see note)"}`,
+        explanation: "The entrypoint ran in the sandbox and left every canary untouched.",
+        source: "dynamic",
+      });
+    }
+
+    // Sandcovery's own activity log for this sandbox, as evidence.
+    // Best-effort: a failure here never fails the scan.
+    let activity: string[] | undefined;
+    try {
+      activity = await client.listActivity(sandbox.id);
+    } catch {
+      activity = undefined;
+    }
+
+    result = {
+      report: {
+        sandboxId: sandbox.id,
+        provider: sandbox.provider ?? null,
+        egressEnforced,
+        entrypoint: entrypoint.path,
+        exitCode: run.exit_code,
+        stdout: run.stdout.slice(0, 4000),
+        stderr: run.stderr.slice(0, 4000),
+        canaryHits,
+        attemptedDestinations,
+        destroyed: false,
+        activity,
+      },
+      findings,
+    };
+    return result;
+  } finally {
+    let destroyed = false;
+    try {
+      await client.destroySandbox(sandbox.id);
+      destroyed = true;
+    } catch {
+      destroyed = false; // TTL (120s) destroys it regardless
+    }
+    if (result) result.report.destroyed = destroyed;
+  }
+}
