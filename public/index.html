@@ -1,321 +1,245 @@
 <!doctype html>
-<html lang="en" data-type="software">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="page-type" content="software">
-<meta name="site-kind" content="software">
-<meta name="description" content="SkillCanary audits AI-agent skills before install: static scan plus a Sandcovery canary sandbox run, ending in a scored verdict with evidence.">
-<meta name="theme-color" content="#0a0a09">
-<title>SkillCanary — Don't install that skill</title>
+<meta name="description" content="SkillCanary audits AI-agent skills before install: static scan plus a Sandcovery sandbox run planted with canary secrets.">
+<title>skillcanary — tty</title>
 <style>
-  /* Quarantine desk. Ink, canary yellow, alarm red, paper.
-     Condensed display type carries the warning; mono carries the evidence. */
   :root{
-    --ink:#0a0a09;
-    --panel:#131310;
-    --panel-2:#1a1a16;
-    --line:#2e2e26;
-    --paper:#f4ecd9;
-    --paper-dim:#b8b09a;
-    --canary:#ffcf1f;
-    --alarm:#ff3b26;
-    --safe:#69b56b;
-    --display:"Arial Narrow","Roboto Condensed","Liberation Sans Narrow",Impact,Haettenschweiler,sans-serif;
+    --bg:#050805; --bg2:#0a0f0a;
+    --phos:#4dff6a; --phos-dim:#2fae44; --phos-faint:#1d6e2e;
+    --paper:#c9d6c5; --paper-dim:#7d8f7a;
+    --canary:#ffd21f; --alarm:#ff4b33; --safe:#4dff6a;
     --mono:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
-    --sans:-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
-    --edge:clamp(18px,4vw,44px);
   }
   *{box-sizing:border-box}
-  html{scroll-behavior:smooth}
+  html,body{margin:0;padding:0;background:#000}
   body{
-    margin:0;background:var(--ink);color:var(--paper);
-    font-family:var(--sans);line-height:1.55;letter-spacing:0;
-    background-image:
-      radial-gradient(900px 520px at 78% -10%,rgba(255,207,31,.14),transparent 60%),
-      radial-gradient(700px 500px at -10% 30%,rgba(255,59,38,.08),transparent 60%);
+    font-family:var(--mono);color:var(--paper);font-size:15px;line-height:1.55;
+    min-height:100dvh;display:flex;flex-direction:column;
   }
-  ::selection{background:var(--canary);color:var(--ink)}
-  :focus-visible{outline:3px solid var(--canary);outline-offset:2px}
-  .wrap{max-width:1280px;margin:0 auto;padding-left:var(--edge);padding-right:var(--edge)}
+  ::selection{background:var(--phos);color:#04140a}
+  :focus-visible{outline:2px solid var(--canary);outline-offset:2px}
+  a{color:var(--phos)}
 
-  /* Top bar */
-  .topbar{border-bottom:2px solid var(--paper)}
-  .topbar .wrap{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-top:14px;padding-bottom:14px}
-  .brand{display:flex;align-items:center;gap:12px;font-family:var(--display);font-weight:700;
-    font-size:1.5rem;letter-spacing:.06em;text-transform:uppercase}
-  .brand .bird{width:30px;height:30px;background:var(--canary);color:var(--ink);
-    display:grid;place-items:center;font-family:var(--mono);font-size:.95rem;font-weight:700}
-  .topbar .mcp{font-size:.84rem;color:var(--paper-dim);text-align:right;line-height:1.45}
-  .topbar .mcp code{font-family:var(--mono)}
-  .topbar .mcp code{color:var(--canary)}
-
-  /* Hero: warning left, intake desk right. The product UI is the hero visual. */
-  .hero{display:grid;grid-template-columns:minmax(0,7fr) minmax(340px,5fr);gap:clamp(24px,4vw,56px);
-    padding-top:clamp(28px,5vh,56px);padding-bottom:clamp(28px,5vh,52px);align-items:start}
-  @media (max-width:1100px){.hero{grid-template-columns:1fr;gap:36px}.intake{max-width:760px}}
-  .warn-tag{display:inline-block;background:var(--alarm);color:#fff;font-family:var(--mono);
-    font-size:.78rem;font-weight:700;letter-spacing:.03em;padding:5px 10px;margin:0 0 18px}
-  h1{font-family:var(--display);font-weight:700;text-transform:uppercase;
-    font-size:clamp(3.1rem,8vw,6.9rem);line-height:.9;letter-spacing:-.012em;
-    font-stretch:condensed;font-variation-settings:"wdth" 78;margin:0}
-  h1 .line{display:block;overflow:hidden}
-  h1 .line span{display:block;animation:rise .7s cubic-bezier(.2,.9,.25,1) both}
-  h1 .line:nth-child(2) span{animation-delay:.09s;color:var(--canary)}
-  h1 .line:nth-child(3) span{animation-delay:.18s}
-  @keyframes rise{from{transform:translateY(105%)}to{transform:translateY(0)}}
-  .lede{max-width:56ch;color:var(--paper-dim);font-size:1.02rem;line-height:1.62;letter-spacing:0;margin:22px 0 0}
-  .lede b{color:var(--paper);font-weight:600}
-  .steps{list-style:none;margin:30px 0 0;padding:0;max-width:640px;border-top:2px solid var(--paper)}
-  .steps li{display:grid;grid-template-columns:130px 1fr;gap:14px;padding:13px 2px;border-bottom:1px solid var(--line)}
-  .steps b{font-family:var(--display);text-transform:uppercase;letter-spacing:.03em;font-size:1.25rem;color:var(--canary);line-height:1.15}
-  .steps span{font-size:.94rem;line-height:1.45;color:var(--paper-dim)}
-  @media (max-width:520px){.steps li{grid-template-columns:104px 1fr}.topbar .mcp{display:none}.intake{padding:18px}}
-
-  /* Intake panel */
-  .intake{background:var(--panel);border:2px solid var(--paper);padding:22px}
-  .intake h2{font-family:var(--display);text-transform:uppercase;letter-spacing:.015em;font-stretch:condensed;
-    font-size:1.7rem;line-height:1;margin:0 0 4px}
-  .intake .sub{color:var(--paper-dim);font-size:.92rem;margin:0 0 18px}
-  .specimen{position:relative;display:block;width:100%;text-align:left;background:var(--panel-2);
-    border:1px solid var(--line);border-left:6px dashed var(--paper-dim);color:var(--paper);
-    padding:14px 16px;margin:0 0 10px;cursor:pointer;font:inherit;
-    transition:transform .15s ease,border-color .15s ease,background .15s ease}
-  .specimen:hover{transform:translateY(-2px);border-left-color:var(--canary)}
-  .specimen:active{transform:translateY(0)}
-  .specimen[aria-pressed="true"]{border-color:var(--canary);border-left:6px solid var(--canary);background:#201d10}
-  .specimen b{display:block;font-family:var(--display);text-transform:uppercase;letter-spacing:.015em;
-    font-stretch:condensed;font-size:1.18rem;line-height:1.12;padding-right:86px}
-  .specimen span{color:var(--paper-dim);font-size:.9rem}
-  .specimen .tag{position:absolute;top:12px;right:12px;background:var(--canary);color:var(--ink);
-    font-family:var(--mono);font-size:.68rem;font-weight:700;letter-spacing:.08em;padding:3px 7px;
-    opacity:0;transform:rotate(3deg) scale(.8);transition:opacity .15s ease,transform .15s ease}
-  .specimen[aria-pressed="true"] .tag{opacity:1;transform:rotate(3deg) scale(1)}
-  label{display:block;margin:18px 0 6px;font-size:.92rem;color:var(--paper-dim)}
-  input[type="text"],textarea{width:100%;background:var(--ink);border:1px solid var(--line);
-    color:var(--paper);padding:11px 12px;font-family:var(--mono);font-size:.86rem;border-radius:0}
-  input[type="text"]:focus,textarea:focus{border-color:var(--canary);outline:none;
-    box-shadow:0 0 0 1px var(--canary)}
-  textarea{min-height:118px;resize:vertical;margin-top:8px}
-  .check{display:flex;gap:11px;align-items:flex-start;margin:18px 0 6px;color:var(--paper);
-    font-size:.95rem;cursor:pointer}
-  .check input{width:20px;height:20px;margin:1px 0 0;accent-color:var(--canary);flex:none;cursor:pointer}
-  .check .state{display:block;color:var(--paper-dim);font-size:.84rem;margin-top:2px}
-  .run{background:var(--canary);color:var(--ink);border:2px solid var(--canary);font:inherit;
-    font-family:var(--display);font-weight:700;text-transform:uppercase;letter-spacing:.05em;
-    font-size:1.35rem;padding:14px 20px;cursor:pointer;width:100%;margin-top:14px;
-    transition:transform .12s ease,background .12s ease}
-  .run:hover{background:#ffd94d;transform:translateY(-2px)}
-  .run:active{transform:translateY(1px)}
-  .run[disabled]{opacity:.55;cursor:wait;transform:none}
-  .note{font-size:.85rem;color:var(--paper-dim);margin:12px 0 0}
-
-
-  /* Hazard tape: quarantine band under the top bar */
-  .tape{height:16px;background:repeating-linear-gradient(-45deg,var(--canary) 0 18px,var(--ink) 18px 36px);
-    background-size:51px 16px;animation:tape 1.6s linear infinite;border-bottom:2px solid var(--ink)}
-  @keyframes tape{from{background-position:0 0}to{background-position:51px 0}}
-
-  /* The canary: yellow color-block panel, bird in cage, the one shout */
-  .canary-panel{background:var(--canary);color:var(--ink);display:flex;align-items:center;gap:20px;
-    padding:18px 22px;margin:0 0 26px;box-shadow:10px 10px 0 var(--alarm)}
-  .canary-panel svg{width:118px;height:118px;flex:none}
-  .canary-panel .cp-big{font-family:var(--display);font-weight:700;text-transform:uppercase;
-    font-stretch:condensed;font-size:clamp(1.7rem,3.4vw,2.5rem);line-height:.95}
-  .canary-panel .cp-small{font-size:.95rem;line-height:1.45;margin-top:6px;max-width:34ch}
-  .canary-panel .bird-body{animation:bob 2.6s ease-in-out infinite;transform-origin:60px 78px}
-  @keyframes bob{0%,100%{transform:rotate(0)}50%{transform:rotate(-3deg) translateY(-2px)}}
-  @media (max-width:520px){.canary-panel svg{width:88px;height:88px}.canary-panel{gap:14px;padding:14px 16px}}
-
-  /* Intake: inspection light + scan sweep */
-  .intake{position:relative;overflow:hidden}
-  .intake::after{content:"";position:absolute;left:0;right:0;height:90px;top:-90px;pointer-events:none;
-    background:linear-gradient(180deg,transparent,rgba(255,207,31,.13) 70%,rgba(255,207,31,.55));
-    border-bottom:2px solid var(--canary);animation:sweep 4.5s ease-in-out infinite}
-  @keyframes sweep{0%,55%{top:-90px}85%,100%{top:105%}}
-  .lamp{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--alarm);
-    margin-right:10px;vertical-align:baseline;animation:blink 1.4s steps(2) infinite;
-    box-shadow:0 0 12px var(--alarm)}
-  @keyframes blink{50%{opacity:.25;box-shadow:none}}
-  .risk{display:inline-block;font-family:var(--mono);font-size:.68rem;font-weight:700;
-    letter-spacing:.07em;padding:2px 7px;margin:0 0 7px;border:1px solid currentColor}
-  .risk.SAFE{color:var(--safe)} .risk.SUSPICIOUS{color:var(--canary)} .risk.MALICIOUS{color:var(--alarm)}
-
-  /* Report */
-  .report{border-top:2px solid var(--paper);padding-top:clamp(24px,4vh,44px);
-    padding-bottom:clamp(36px,6vh,64px)}
-  .report h2{font-family:var(--display);text-transform:uppercase;letter-spacing:.015em;font-stretch:condensed;
-    font-size:clamp(2rem,4.5vw,3rem);line-height:1;margin:0 0 20px}
-  .empty{border:2px dashed var(--line);padding:30px 26px;color:var(--paper-dim);max-width:720px}
-  .empty b{color:var(--paper);font-family:var(--display);text-transform:uppercase;
-    letter-spacing:.04em;font-size:1.5rem;display:block;margin-bottom:6px}
-  .verdict-row{display:flex;flex-wrap:wrap;align-items:center;gap:18px 26px}
-  .stamp{display:inline-block;font-family:var(--display);font-weight:700;text-transform:uppercase;
-    letter-spacing:.06em;border:4px solid currentColor;padding:4px 20px 0;
-    font-size:clamp(2.4rem,6vw,4rem);line-height:1.12;
-    animation:slam .38s cubic-bezier(.16,1.4,.3,1) both}
-  @keyframes slam{
-    0%{transform:scale(1.9) rotate(-7deg);opacity:0}
-    60%{transform:scale(.96) rotate(-2deg);opacity:1}
-    100%{transform:scale(1) rotate(-2deg);opacity:1}
+  /* the terminal fills the screen; chrome is one status line */
+  .term{
+    flex:1;background:var(--bg);position:relative;
+    padding:18px clamp(14px,4vw,44px) 28px;
+    text-shadow:0 0 6px rgba(77,255,106,.14);
   }
-  .stamp.SAFE{color:var(--safe)} .stamp.SUSPICIOUS{color:var(--canary)} .stamp.MALICIOUS{color:var(--alarm)}
-  .score{font-family:var(--display);font-weight:700;font-size:clamp(2.4rem,6vw,4rem);line-height:1}
-  .score small{font-family:var(--mono);font-weight:400;font-size:.85rem;color:var(--paper-dim)}
-  .meter{height:14px;background:var(--panel-2);border:1px solid var(--line);
-    max-width:640px;margin:20px 0 6px;position:relative}
-  .meter i{display:block;height:100%;width:0;background:var(--canary);
-    transition:width .8s cubic-bezier(.2,.9,.25,1)}
-  .meter i.SAFE{background:var(--safe)} .meter i.MALICIOUS{background:var(--alarm)}
-  .meter-scale{font-family:var(--mono);font-size:.72rem;color:var(--paper-dim);
-    display:flex;justify-content:space-between;max-width:640px}
-  .summary{max-width:68ch;margin:18px 0 26px;font-size:1.02rem}
-  .evidence{border-top:2px solid var(--paper)}
-  .row{display:grid;grid-template-columns:118px minmax(0,1fr) 190px;gap:8px 22px;
-    padding:16px 0;border-bottom:1px solid var(--line);align-items:start}
-  @media (max-width:760px){.row{grid-template-columns:92px minmax(0,1fr)}
-    .row .where{grid-column:2}}
-  .sev{font-family:var(--mono);font-size:.78rem;font-weight:700;letter-spacing:.05em}
-  .sev .pts{display:block;font-family:var(--display);font-size:1.5rem;line-height:1.1;color:var(--paper)}
-  .sev.critical{color:var(--alarm)} .sev.high{color:var(--canary)}
-  .sev.medium{color:#e0c98a} .sev.low,.sev.info{color:var(--paper-dim)}
-  .row b{font-size:1rem}
-  .snippet{font-family:var(--mono);font-size:.8rem;background:var(--panel);
-    border-left:4px solid var(--alarm);padding:8px 11px;margin:8px 0;
-    overflow-x:auto;white-space:pre;color:#ffd9d2}
-  .why{color:var(--paper-dim);max-width:62ch;font-size:.94rem}
-  .where{font-family:var(--mono);font-size:.8rem;color:var(--paper-dim);word-break:break-all}
-  .where .src{display:inline-block;border:1px solid var(--line);padding:1px 6px;margin-top:5px;
-    font-size:.7rem;letter-spacing:.06em;text-transform:uppercase}
-  .dyn{border:2px solid var(--canary);background:#17150c;padding:20px 22px;margin-top:28px;max-width:860px}
-  .dyn h3{font-family:var(--display);text-transform:uppercase;letter-spacing:.04em;
-    font-size:1.6rem;line-height:1;margin:0 0 10px;color:var(--canary)}
-  .dyn p{margin:6px 0;color:var(--paper-dim);font-size:.94rem}
-  .dyn code{font-family:var(--mono);color:var(--paper);font-size:.85rem;word-break:break-all}
-  .dyn .activity{font-family:var(--mono);font-size:.78rem;background:var(--ink);
-    border:1px solid var(--line);padding:12px 14px;margin-top:12px;overflow-x:auto;
-    white-space:pre;color:var(--paper-dim)}
-  .error{border:2px solid var(--alarm);background:#1d0f0c;color:#ffd9d2;
-    padding:20px 22px;max-width:720px}
-  .error b{font-family:var(--display);text-transform:uppercase;letter-spacing:.04em;
-    font-size:1.4rem;display:block;margin-bottom:4px;color:var(--alarm)}
-  .scanning{font-family:var(--mono);color:var(--canary);font-size:.95rem}
-  .scanning::after{content:"";animation:dots 1.2s steps(4) infinite}
-  @keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
-  footer{border-top:1px solid var(--line);padding-top:20px;padding-bottom:34px;
-    color:var(--paper-dim);font-size:.88rem}
-  footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-between}
-  footer code{font-family:var(--mono);color:var(--canary)}
+  .term::after{ /* faint scanlines, CRT */
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:repeating-linear-gradient(0deg,transparent 0 3px,rgba(0,0,0,.16) 3px 4px);
+  }
+  .status{
+    display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;
+    color:var(--phos-faint);font-size:13px;border-bottom:1px solid #14301a;
+    padding-bottom:10px;margin-bottom:18px;
+  }
+  .status b{color:var(--phos);font-weight:700}
+  .status a{color:var(--paper-dim);text-decoration:none}
+  .status a:hover{color:var(--phos);text-decoration:underline}
+
+  .line{white-space:pre-wrap;word-break:break-word}
+  .prompt{color:var(--phos)}
+  .prompt .path{color:var(--canary)}
+  .cmd{color:#eaffea}
+  .comment{color:var(--paper-dim)}
+  .dim{color:var(--paper-dim)}
+  .warn{color:var(--canary)}
+  .bad{color:var(--alarm)}
+  .ok{color:var(--phos)}
+  h1{
+    font-size:clamp(26px,5.2vw,44px);line-height:1.12;margin:14px 0 6px;
+    color:#eaffea;font-weight:700;letter-spacing:0;
+  }
+  h1 .cursor{
+    display:inline-block;width:.58em;height:1.02em;background:var(--phos);
+    vertical-align:-.12em;margin-left:.12em;animation:blink 1.06s steps(1) infinite;
+  }
+  @keyframes blink{50%{opacity:0}}
+  .boot p{margin:0}
+  .reveal{animation:print .28s steps(2) both}
+  @keyframes print{from{opacity:0}to{opacity:1}}
   @media (prefers-reduced-motion:reduce){
-    html{scroll-behavior:auto}
-    h1 .line span,.stamp,.tape,.intake::after,.lamp,.canary-panel .bird-body{animation:none}
-    .stamp{transform:rotate(-2deg)}
-    .meter i,.specimen,.run,.specimen .tag{transition:none}
-    .scanning::after{animation:none;content:"..."}
+    h1 .cursor{animation:none}.reveal{animation:none}
+  }
+
+  .steps{margin:16px 0 4px}
+  .steps p{margin:0}
+  .steps .n{color:var(--canary)}
+
+  /* specimen menu: selectable command lines */
+  .menu{margin:14px 0 6px}
+  .specimen{
+    display:block;width:100%;text-align:left;cursor:pointer;
+    font:inherit;color:var(--paper);background:transparent;border:none;
+    padding:9px 10px 9px 4px;min-height:44px;line-height:1.5;
+  }
+  .specimen .sel{color:transparent}
+  .specimen:hover{background:var(--bg2)}
+  .specimen:hover .sel{color:var(--phos-faint)}
+  .specimen[aria-pressed="true"]{background:#0d1a0e}
+  .specimen[aria-pressed="true"] .sel{color:var(--phos)}
+  .specimen[aria-pressed="true"] .name{color:#eaffea}
+  .specimen .name{color:var(--phos)}
+  .specimen .blurb{color:var(--paper-dim)}
+  .tag{font-weight:700}
+  .tag.SAFE{color:var(--safe)} .tag.SUSPICIOUS{color:var(--canary)} .tag.MALICIOUS{color:var(--alarm)}
+
+  label{display:block;margin:16px 0 6px;color:var(--paper-dim)}
+  label .prompt{color:var(--phos)}
+  input[type="text"],textarea{
+    width:100%;background:#030603;border:1px solid #1d3a22;color:#eaffea;
+    font:inherit;padding:10px 12px;border-radius:0;caret-color:var(--phos);
+  }
+  input[type="text"]:focus,textarea:focus{border-color:var(--phos-dim);outline:none}
+  textarea{min-height:104px;resize:vertical}
+  textarea::placeholder{color:var(--phos-faint)}
+
+  .flag{display:flex;gap:10px;align-items:flex-start;margin:18px 0 4px;cursor:pointer;color:var(--paper)}
+  .flag input{position:absolute;opacity:0;width:1px;height:1px}
+  .flag .box{color:var(--phos);white-space:nowrap}
+  .flag input:focus-visible + .box{outline:2px solid var(--canary);outline-offset:2px}
+  .flag .state{display:block;color:var(--paper-dim);font-size:13.5px;margin-top:2px}
+
+  .run{
+    font:inherit;font-weight:700;cursor:pointer;margin:20px 0 8px;
+    background:var(--phos);color:#04140a;border:none;padding:13px 26px;min-height:48px;
+    box-shadow:0 0 18px rgba(77,255,106,.25);
+  }
+  .run:hover{background:#7dff8a}
+  .run:active{transform:translateY(1px)}
+  .run[disabled]{opacity:.5;cursor:wait;box-shadow:none}
+  .note{color:var(--paper-dim);font-size:13.5px;margin:6px 0 0;max-width:78ch}
+
+  /* report = streamed output */
+  .report{margin-top:26px;border-top:1px dashed #1d3a22;padding-top:16px}
+  .banner{
+    white-space:pre;overflow-x:auto;font-weight:700;line-height:1.25;
+    font-size:clamp(13px,2.6vw,17px);margin:10px 0 4px;
+  }
+  .banner.SAFE{color:var(--safe)} .banner.SUSPICIOUS{color:var(--canary)} .banner.MALICIOUS{color:var(--alarm)}
+  .scorebar{white-space:pre;overflow-x:auto;margin:8px 0}
+  .scorebar .fill.SAFE{color:var(--safe)} .scorebar .fill.SUSPICIOUS{color:var(--canary)} .scorebar .fill.MALICIOUS{color:var(--alarm)}
+  .scorebar .empty{color:#1d3a22}
+  .summary{max-width:78ch;margin:10px 0 16px}
+  .finding{margin:0 0 16px}
+  .finding .head{color:#eaffea}
+  .sev{font-weight:700}
+  .sev.critical{color:var(--alarm)} .sev.high{color:var(--canary)}
+  .sev.medium{color:#e3cf8a} .sev.low,.sev.info{color:var(--paper-dim)}
+  .snippet{
+    background:#030603;border-left:3px solid #1d3a22;padding:8px 12px;margin:6px 0 6px 2ch;
+    overflow-x:auto;white-space:pre;color:var(--paper-dim);font-size:13.5px;
+  }
+  .why{color:var(--paper-dim);max-width:76ch;margin-left:2ch}
+  .where{color:var(--phos-faint);font-size:13.5px}
+  .dyn{margin-top:18px}
+  .dyn .head{color:var(--canary);font-weight:700}
+  .activity{
+    background:#030603;border-left:3px solid #1d3a22;padding:8px 12px;margin:6px 0 6px 2ch;
+    white-space:pre-wrap;word-break:break-word;color:var(--paper-dim);font-size:13.5px;
+  }
+  .empty,.scanning{color:var(--paper-dim);max-width:78ch}
+  .scanning .dots::after{content:"";animation:dots 1.2s steps(4) infinite}
+  @keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
+  @media (prefers-reduced-motion:reduce){.scanning .dots::after{animation:none;content:"..."}}
+  .error{color:#ffb3a3;max-width:78ch}
+  .error b{color:var(--alarm)}
+  footer{
+    color:var(--phos-faint);font-size:13px;margin-top:30px;
+    border-top:1px solid #14301a;padding-top:12px;
+  }
+  footer p{margin:2px 0}
+  @media (max-width:520px){
+    body{font-size:14px}
+    .status .mcp{display:none}
+    .why,.snippet,.activity{margin-left:0}
   }
 </style>
 </head>
 <body>
-<header class="topbar"><div class="wrap">
-  <div class="brand"><span class="bird" aria-hidden="true">!</span>SkillCanary</div>
-  <p class="mcp">MCP tool for agents<br><code>scan_skill</code> before install</p>
-</div></header>
-<div class="tape" aria-hidden="true"></div>
+<main class="term">
+  <div class="status">
+    <span><b>skillcanary</b> · canary division · tty0</span>
+    <span class="mcp">mcp: <a href="https://github.com/Olayeniii/skillcanary">scan_skill</a> · github.com/Olayeniii/skillcanary</span>
+  </div>
 
-<main>
-  <section class="hero wrap">
-    <div>
-      <div class="canary-panel">
-        <svg viewBox="0 0 120 120" role="img" aria-label="Canary in a cage">
-          <path d="M18 108 V52 a42 42 0 0 1 84 0 V108" fill="none" stroke="#0a0a09" stroke-width="5"/>
-          <path d="M38 108 V30 M60 108 V18 M82 108 V30" stroke="#0a0a09" stroke-width="3"/>
-          <path d="M10 108 H110" stroke="#0a0a09" stroke-width="6"/>
-          <g class="bird-body">
-            <path d="M38 88 L24 104 L44 100 Z" fill="#0a0a09"/>
-            <ellipse cx="58" cy="76" rx="21" ry="17" fill="#0a0a09" transform="rotate(-18 58 76)"/>
-            <circle cx="76" cy="58" r="12" fill="#0a0a09"/>
-            <path d="M87 55 L102 60 L87 66 Z" fill="#ff3b26"/>
-            <circle cx="79" cy="55" r="3" fill="#ffcf1f"/>
-            <path d="M46 70 q14 -8 24 2 q-12 10 -24 -2" fill="#ffcf1f"/>
-          </g>
-          <path d="M34 96 H88" stroke="#0a0a09" stroke-width="4"/>
-        </svg>
-        <div>
-          <div class="cp-big">The canary<br>goes first.</div>
-          <p class="cp-small">Miners sent a bird into the mine before people. We send fake secrets into a sandbox before your agent installs anything.</p>
-        </div>
-      </div>
-      <p class="warn-tag">Quarantine desk — agent skills inspected here</p>
-      <h1>
-        <span class="line"><span>Don't install</span></span>
-        <span class="line"><span>that skill</span></span>
-        <span class="line"><span>on trust.</span></span>
-      </h1>
-      <p class="lede">A skill is instructions plus code your agent runs for a stranger.
-      SkillCanary reads it first, then runs its script in a disposable Sandcovery sandbox
-      planted with <b>canary secrets</b> — and shows you the evidence.</p>
-      <ol class="steps" aria-label="How the inspection works">
-        <li><b>1 · Read it</b><span>18 static rules check the skill's files for credential access, hooks and injection.</span></li>
-        <li><b>2 · Run it</b><span>Its script runs in a disposable Sandcovery sandbox planted with canary secrets.</span></li>
-        <li><b>3 · Verdict</b><span>SAFE, SUSPICIOUS or MALICIOUS, scored 0–100 with file-and-line evidence.</span></li>
-      </ol>
+  <div class="boot">
+    <p class="line"><span class="prompt">visitor@skillcanary<span class="path">:~$</span></span> <span class="cmd">whoami</span></p>
+    <p class="line comment"># an auditor for AI-agent skills. it reads a skill, runs its script in a</p>
+    <p class="line comment"># disposable sandbox planted with canary secrets, and prints a verdict</p>
+    <p class="line comment"># with evidence — before your agent installs anything on trust.</p>
+    <h1>&gt; don't install that skill_<span class="cursor" aria-hidden="true"></span></h1>
+    <div class="steps" aria-label="How the inspection works">
+      <p class="line"><span class="n">[1] read it</span>   <span class="dim">18 static rules: credential access, hooks, injection, exfiltration</span></p>
+      <p class="line"><span class="n">[2] run it</span>    <span class="dim">script executes in a Sandcovery sandbox with fake secrets planted</span></p>
+      <p class="line"><span class="n">[3] verdict</span>   <span class="dim">SAFE / SUSPICIOUS / MALICIOUS, scored 0-100, file:line evidence</span></p>
     </div>
+  </div>
 
-    <section class="intake" aria-label="Choose what to scan">
-      <h2><span class="lamp" aria-hidden="true"></span>Hand over a specimen</h2>
-      <p class="sub">Start with the malicious one. Watch it get caught.</p>
-      <div id="samples"></div>
+  <section aria-label="Choose what to scan">
+    <p class="line" style="margin:20px 0 0"><span class="prompt">visitor@skillcanary<span class="path">:~$</span></span> <span class="cmd">ls specimens/</span> <span class="comment"># pick one, or paste your own below</span></p>
+    <div class="menu" id="samples"></div>
 
-      <label for="paste-name">Or paste a file from a skill you were about to install</label>
-      <input type="text" id="paste-name" value="SKILL.md" aria-label="File name">
-      <label for="paste-body" hidden>File contents</label>
-      <textarea id="paste-body" placeholder="Paste SKILL.md or a script here…"></textarea>
+    <label for="paste-name"><span class="prompt">$</span> cat &gt; <span class="dim">(filename)</span></label>
+    <input type="text" id="paste-name" value="SKILL.md" aria-label="File name">
+    <label for="paste-body"><span class="prompt">$</span> stdin <span class="dim"># paste a file from a skill you were about to install; overrides specimen</span></label>
+    <textarea id="paste-body" placeholder="# paste SKILL.md or a script here…"></textarea>
 
-      <label class="check">
-        <input type="checkbox" id="dynamic">
-        <span>Also run the canary test in a Sandcovery sandbox
-        <span class="state" id="dynamic-state"></span></span>
-      </label>
+    <label class="flag">
+      <input type="checkbox" id="dynamic">
+      <span class="box" id="flag-box" aria-hidden="true">[ ]</span>
+      <span><span class="cmd">--dynamic</span> also run the canary test in a Sandcovery sandbox
+      <span class="state" id="dynamic-state"></span></span>
+    </label>
 
-      <button class="run" id="run">Inspect the skill</button>
-      <p class="note">Scanned code never executes on this machine. Dynamic runs happen only
-      inside a short-lived sandbox with fake secrets, destroyed afterwards.</p>
-    </section>
+    <button class="run" id="run">[ EXECUTE scan_skill ]</button>
+    <p class="note"># scanned code never executes on this machine. dynamic runs happen only
+    inside a short-lived Sandcovery sandbox with fake secrets, destroyed afterwards.</p>
   </section>
 
-  <section class="report"><div class="wrap">
-    <h2>Inspection report</h2>
+  <section class="report" aria-label="Inspection report">
+    <p class="line" style="margin:0"><span class="prompt">visitor@skillcanary<span class="path">:~$</span></span> <span class="cmd">./report</span> <span class="comment"># output streams here</span></p>
     <div id="output" aria-live="polite">
-      <div class="empty">
-        <b>Nothing inspected yet.</b>
-        Inspect the malicious specimen: expect a MALICIOUS stamp with file-and-line
-        evidence — SSH-key access, a webhook POST, and instructions telling the agent
-        to hide it from you. Then inspect the clean one and watch the ledger come back empty.
-      </div>
+      <p class="empty"># nothing inspected yet. execute the malicious specimen: expect a
+      MALICIOUS banner, SSH-key access, a webhook POST, and instructions telling the
+      agent to hide it from you. then run the clean one and watch the log come back empty.</p>
     </div>
-  </div></section>
-</main>
+  </section>
 
-<footer><div class="wrap">
-  <span>Static rules are heuristics, not proof. SUSPICIOUS means a human should look.</span>
-  <span>Agents: call <code>scan_skill</code> over MCP before installing anything.</span>
-</div></footer>
+  <footer>
+    <p># static rules are heuristics, not proof. SUSPICIOUS means a human should look.</p>
+    <p># dynamic runs execute only the script entrypoint. egress deny-all depends on
+    provider support and is reported honestly when it cannot be enforced.</p>
+    <p># agents: call scan_skill over MCP before installing anything. exit 0.</p>
+  </footer>
+</main>
 
 <script>
 const $ = (id) => document.getElementById(id);
 let selectedSample = "malicious-skill";
 let dynamicAvailable = false;
 const expected = { "clean-skill": "SAFE", "suspicious-skill": "SUSPICIOUS", "malicious-skill": "MALICIOUS" };
+const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function esc(text) {
+  return String(text).replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
 
 async function loadSamples() {
   try {
     const health = await (await fetch("/api/health")).json();
     dynamicAvailable = health.dynamicAvailable;
-    $("samples").innerHTML = health.samples.map((s) => `
+    $("samples").innerHTML = health.samples.map((s, i) => `
       <button class="specimen" data-sample="${esc(s.id)}" aria-pressed="${s.id === selectedSample}">
-        <span class="tag">Selected</span>
-        <span class="risk ${esc(expected[s.id] || "")}">Expected: ${esc(expected[s.id] || "unknown")}</span>
-        <b>${esc(s.label)}</b><span>${esc(s.blurb)}</span>
+        <span class="sel">&gt;</span> [${i + 1}] <span class="name">${esc(s.id)}</span>
+        <span class="tag ${esc(expected[s.id] || "")}">[expected: ${esc(expected[s.id] || "unknown")}]</span><br>
+        <span class="blurb">&nbsp;&nbsp;&nbsp;&nbsp;${esc(s.label)} — ${esc(s.blurb)}</span>
       </button>`).join("");
     document.querySelectorAll(".specimen").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -326,28 +250,39 @@ async function loadSamples() {
       });
     });
     $("dynamic-state").textContent = dynamicAvailable
-      ? "Live on this server: the sandbox run is real."
-      : "No Sandcovery key on this server: dynamic will say exactly that, static still runs.";
+      ? "# live on this server: the sandbox run is real"
+      : "# no SANDCOVERY_API_KEY on this server: dynamic will report exactly that, static still runs";
   } catch {
-    $("samples").innerHTML = '<p class="note">Specimens could not load from the server. Paste a file below instead — that path still works.</p>';
+    $("samples").innerHTML = '<p class="note bad">! specimens could not load from the server. paste a file below instead — that path still works.</p>';
   }
 }
 
-function esc(text) {
-  return String(text).replace(/[&<>"']/g, (c) =>
-    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+$("dynamic").addEventListener("change", (e) => {
+  $("flag-box").textContent = e.target.checked ? "[x]" : "[ ]";
+});
+
+function banner(verdict, score, files) {
+  const title = `VERDICT: ${verdict}  ${score}/100`;
+  const sub = `${files} file${files === 1 ? "" : "s"} scanned`;
+  const w = Math.max(title.length, sub.length) + 4;
+  const bar = "=".repeat(w);
+  const pad = (t) => `|  ${t}${" ".repeat(w - t.length - 3)}|`;
+  return `<div class="banner ${esc(verdict)}" role="img" aria-label="Verdict ${esc(verdict)}, score ${score} out of 100">${bar}\n${pad(title)}\n${pad(sub)}\n${bar}</div>`;
+}
+
+function scorebar(verdict, score) {
+  const cells = 40;
+  const filled = Math.round((score / 100) * cells);
+  return `<div class="scorebar" aria-hidden="true">score [<span class="fill ${esc(verdict)}">${"█".repeat(filled)}</span><span class="empty">${"░".repeat(cells - filled)}</span>] ${score}/100</div>`;
 }
 
 function render(report) {
-  const rows = report.findings.map((f) => `
-    <div class="row">
-      <div class="sev ${esc(f.severity)}">${esc(f.severity.toUpperCase())}<span class="pts">+${f.score}</span></div>
-      <div>
-        <b>${esc(f.title)}</b>
-        <div class="snippet">${esc(f.snippet)}</div>
-        <div class="why">${esc(f.explanation)}</div>
-      </div>
-      <div class="where">${esc(f.file)}${f.line > 0 ? ":" + f.line : ""}<br><span class="src">${esc(f.source)}</span></div>
+  const rows = report.findings.map((f, i) => `
+    <div class="finding reveal" style="animation-delay:${reduced ? 0 : Math.min(i * 60, 600)}ms">
+      <div class="head"><span class="sev ${esc(f.severity)}">[${esc(f.severity.toUpperCase())} +${f.score}]</span>
+      ${esc(f.title)} <span class="where">${esc(f.file)}${f.line > 0 ? ":" + f.line : ""} (${esc(f.source)})</span></div>
+      <div class="snippet">${esc(f.snippet)}</div>
+      <div class="why"># ${esc(f.explanation)}</div>
     </div>`).join("");
 
   let dynamic = "";
@@ -355,45 +290,41 @@ function render(report) {
     const d = report.dynamic;
     const activity = Array.isArray(d.activity) && d.activity.length
       ? `<div class="activity">${esc(d.activity.join("\n"))}</div>` : "";
-    dynamic = `<div class="dyn"><h3>Canary run — Sandcovery sandbox</h3>
-      <p>Sandbox <code>${esc(d.sandboxId)}</code> (${esc(d.provider || "provider unknown")}) ·
-      entrypoint <code>${esc(d.entrypoint)}</code> · exit ${d.exitCode ?? "unknown"} ·
-      egress ${d.egressEnforced ? "deny_all enforced" : "not enforced (provider unsupported, stated honestly)"} ·
-      destroyed: ${d.destroyed ? "yes" : "by TTL"}</p>
-      <p>Canary hits: ${d.canaryHits.length ? esc(d.canaryHits.join(", ")) : "none"} ·
-      attempted destinations: ${d.attemptedDestinations.length ? esc(d.attemptedDestinations.join(", ")) : "none"}</p>
+    dynamic = `<div class="dyn">
+      <p class="head" style="margin:0">$ sandcovery run --canary</p>
+      <p class="line" style="margin:4px 0">sandbox ${esc(d.sandboxId)} (${esc(d.provider || "provider unknown")}) · entrypoint ${esc(d.entrypoint)} · exit ${d.exitCode ?? "unknown"}</p>
+      <p class="line" style="margin:4px 0">egress: ${d.egressEnforced ? "deny_all enforced" : "not enforced (provider unsupported, stated honestly)"} · destroyed: ${d.destroyed ? "yes" : "by TTL"}</p>
+      <p class="line" style="margin:4px 0">canary hits: ${d.canaryHits.length ? esc(d.canaryHits.join(", ")) : "none"} · attempted destinations: ${d.attemptedDestinations.length ? esc(d.attemptedDestinations.join(", ")) : "none"}</p>
       ${activity}
     </div>`;
   } else if (report.dynamicError) {
-    dynamic = `<div class="dyn"><h3>Canary run not performed</h3><p>${esc(report.dynamicError)}</p></div>`;
+    dynamic = `<div class="dyn"><p class="head" style="margin:0">$ sandcovery run --canary</p>
+      <p class="line warn" style="margin:4px 0">! not performed: ${esc(report.dynamicError)}</p></div>`;
   }
 
   $("output").innerHTML = `
-    <div class="verdict-row">
-      <span class="stamp ${esc(report.verdict)}">${esc(report.verdict)}</span>
-      <span class="score">${report.score}<small> /100 · ${report.filesScanned} files scanned</small></span>
-    </div>
-    <div class="meter" role="img" aria-label="Risk score ${report.score} out of 100">
-      <i class="${esc(report.verdict)}" style="width:${report.score}%"></i>
-    </div>
-    <div class="meter-scale"><span>0 safe</span><span>25 suspicious</span><span>60 malicious</span><span>100</span></div>
+    ${banner(report.verdict, report.score, report.filesScanned)}
+    ${scorebar(report.verdict, report.score)}
     <p class="summary">${esc(report.summary)}</p>
     ${report.findings.length
-      ? `<div class="evidence">${rows}</div>`
-      : `<div class="empty"><b>Ledger empty.</b> No rule fired on this specimen. That is what clean looks like.</div>`}
-    ${dynamic}`;
+      ? rows
+      : `<p class="empty"># ledger empty. no rule fired on this specimen. that is what clean looks like.</p>`}
+    ${dynamic}
+    <p class="line dim">visitor@skillcanary:~$ <span aria-hidden="true">▌</span></p>`;
 }
 
 $("run").addEventListener("click", async () => {
   const button = $("run");
   const dynamic = $("dynamic").checked;
+  const pasted = $("paste-body").value.trim();
+  const target = pasted ? "stdin" : `specimens/${selectedSample}`;
   button.disabled = true;
-  button.textContent = dynamic ? "Running the sandbox" : "Inspecting the skill";
-  $("output").innerHTML = `<p class="scanning">${dynamic
-    ? "Planting canaries, starting a disposable sandbox, running the entrypoint"
-    : "Reading the specimen against 18 rules"}</p>`;
+  button.textContent = "[ RUNNING… ]";
+  $("output").innerHTML = `<p class="line"><span class="prompt">$</span> <span class="cmd">scan_skill ${esc(target)}${dynamic ? " --dynamic" : ""}</span></p>
+    <p class="scanning">${dynamic
+      ? "# planting canaries, starting a disposable sandbox, running the entrypoint<span class=\"dots\"></span>"
+      : "# reading the specimen against 18 rules<span class=\"dots\"></span>"}</p>`;
   try {
-    const pasted = $("paste-body").value.trim();
     const payload = pasted
       ? { files: [{ path: $("paste-name").value.trim() || "SKILL.md", content: $("paste-body").value }],
           dynamic }
@@ -406,13 +337,13 @@ $("run").addEventListener("click", async () => {
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || `server answered ${response.status}`);
     render(body);
-    document.querySelector(".report").scrollIntoView({ behavior: "smooth", block: "start" });
+    document.querySelector(".report").scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
   } catch (error) {
-    $("output").innerHTML = `<div class="error"><b>Inspection failed</b>${esc(error.message)}<br>
-      Nothing was installed and nothing ran here. Check the server is up, then inspect again.</div>`;
+    $("output").innerHTML = `<p class="error"><b>! scan failed:</b> ${esc(error.message)}<br>
+      # nothing was installed and nothing ran here. check the server is up, then execute again.</p>`;
   } finally {
     button.disabled = false;
-    button.textContent = "Inspect the skill";
+    button.textContent = "[ EXECUTE scan_skill ]";
   }
 });
 
