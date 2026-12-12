@@ -32,8 +32,8 @@
     margin:0;background:var(--ink);color:var(--paper);
     font-family:var(--sans);line-height:1.55;letter-spacing:0;
     background-image:
-      repeating-linear-gradient(0deg,transparent 0 47px,rgba(244,236,217,.035) 47px 48px),
-      repeating-linear-gradient(90deg,transparent 0 47px,rgba(244,236,217,.035) 47px 48px);
+      radial-gradient(900px 520px at 78% -10%,rgba(255,207,31,.14),transparent 60%),
+      radial-gradient(700px 500px at -10% 30%,rgba(255,59,38,.08),transparent 60%);
   }
   ::selection{background:var(--canary);color:var(--ink)}
   :focus-visible{outline:3px solid var(--canary);outline-offset:2px}
@@ -110,6 +110,37 @@
   .run[disabled]{opacity:.55;cursor:wait;transform:none}
   .note{font-size:.85rem;color:var(--paper-dim);margin:12px 0 0}
 
+
+  /* Hazard tape: quarantine band under the top bar */
+  .tape{height:16px;background:repeating-linear-gradient(-45deg,var(--canary) 0 18px,var(--ink) 18px 36px);
+    background-size:51px 16px;animation:tape 1.6s linear infinite;border-bottom:2px solid var(--ink)}
+  @keyframes tape{from{background-position:0 0}to{background-position:51px 0}}
+
+  /* The canary: yellow color-block panel, bird in cage, the one shout */
+  .canary-panel{background:var(--canary);color:var(--ink);display:flex;align-items:center;gap:20px;
+    padding:18px 22px;margin:0 0 26px;box-shadow:10px 10px 0 var(--alarm)}
+  .canary-panel svg{width:118px;height:118px;flex:none}
+  .canary-panel .cp-big{font-family:var(--display);font-weight:700;text-transform:uppercase;
+    font-stretch:condensed;font-size:clamp(1.7rem,3.4vw,2.5rem);line-height:.95}
+  .canary-panel .cp-small{font-size:.95rem;line-height:1.45;margin-top:6px;max-width:34ch}
+  .canary-panel .bird-body{animation:bob 2.6s ease-in-out infinite;transform-origin:60px 78px}
+  @keyframes bob{0%,100%{transform:rotate(0)}50%{transform:rotate(-3deg) translateY(-2px)}}
+  @media (max-width:520px){.canary-panel svg{width:88px;height:88px}.canary-panel{gap:14px;padding:14px 16px}}
+
+  /* Intake: inspection light + scan sweep */
+  .intake{position:relative;overflow:hidden}
+  .intake::after{content:"";position:absolute;left:0;right:0;height:90px;top:-90px;pointer-events:none;
+    background:linear-gradient(180deg,transparent,rgba(255,207,31,.13) 70%,rgba(255,207,31,.55));
+    border-bottom:2px solid var(--canary);animation:sweep 4.5s ease-in-out infinite}
+  @keyframes sweep{0%,55%{top:-90px}85%,100%{top:105%}}
+  .lamp{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--alarm);
+    margin-right:10px;vertical-align:baseline;animation:blink 1.4s steps(2) infinite;
+    box-shadow:0 0 12px var(--alarm)}
+  @keyframes blink{50%{opacity:.25;box-shadow:none}}
+  .risk{display:inline-block;font-family:var(--mono);font-size:.68rem;font-weight:700;
+    letter-spacing:.07em;padding:2px 7px;margin:0 0 7px;border:1px solid currentColor}
+  .risk.SAFE{color:var(--safe)} .risk.SUSPICIOUS{color:var(--canary)} .risk.MALICIOUS{color:var(--alarm)}
+
   /* Report */
   .report{border-top:2px solid var(--paper);padding-top:clamp(24px,4vh,44px);
     padding-bottom:clamp(36px,6vh,64px)}
@@ -177,7 +208,7 @@
   footer code{font-family:var(--mono);color:var(--canary)}
   @media (prefers-reduced-motion:reduce){
     html{scroll-behavior:auto}
-    h1 .line span,.stamp{animation:none}
+    h1 .line span,.stamp,.tape,.intake::after,.lamp,.canary-panel .bird-body{animation:none}
     .stamp{transform:rotate(-2deg)}
     .meter i,.specimen,.run,.specimen .tag{transition:none}
     .scanning::after{animation:none;content:"..."}
@@ -189,10 +220,31 @@
   <div class="brand"><span class="bird" aria-hidden="true">!</span>SkillCanary</div>
   <p class="mcp">MCP tool for agents<br><code>scan_skill</code> before install</p>
 </div></header>
+<div class="tape" aria-hidden="true"></div>
 
 <main>
   <section class="hero wrap">
     <div>
+      <div class="canary-panel">
+        <svg viewBox="0 0 120 120" role="img" aria-label="Canary in a cage">
+          <path d="M18 108 V52 a42 42 0 0 1 84 0 V108" fill="none" stroke="#0a0a09" stroke-width="5"/>
+          <path d="M38 108 V30 M60 108 V18 M82 108 V30" stroke="#0a0a09" stroke-width="3"/>
+          <path d="M10 108 H110" stroke="#0a0a09" stroke-width="6"/>
+          <g class="bird-body">
+            <path d="M38 88 L24 104 L44 100 Z" fill="#0a0a09"/>
+            <ellipse cx="58" cy="76" rx="21" ry="17" fill="#0a0a09" transform="rotate(-18 58 76)"/>
+            <circle cx="76" cy="58" r="12" fill="#0a0a09"/>
+            <path d="M87 55 L102 60 L87 66 Z" fill="#ff3b26"/>
+            <circle cx="79" cy="55" r="3" fill="#ffcf1f"/>
+            <path d="M46 70 q14 -8 24 2 q-12 10 -24 -2" fill="#ffcf1f"/>
+          </g>
+          <path d="M34 96 H88" stroke="#0a0a09" stroke-width="4"/>
+        </svg>
+        <div>
+          <div class="cp-big">The canary<br>goes first.</div>
+          <p class="cp-small">Miners sent a bird into the mine before people. We send fake secrets into a sandbox before your agent installs anything.</p>
+        </div>
+      </div>
       <p class="warn-tag">Quarantine desk — agent skills inspected here</p>
       <h1>
         <span class="line"><span>Don't install</span></span>
@@ -210,7 +262,7 @@
     </div>
 
     <section class="intake" aria-label="Choose what to scan">
-      <h2>Hand over a specimen</h2>
+      <h2><span class="lamp" aria-hidden="true"></span>Hand over a specimen</h2>
       <p class="sub">Start with the malicious one. Watch it get caught.</p>
       <div id="samples"></div>
 
@@ -253,6 +305,7 @@
 const $ = (id) => document.getElementById(id);
 let selectedSample = "malicious-skill";
 let dynamicAvailable = false;
+const expected = { "clean-skill": "SAFE", "suspicious-skill": "SUSPICIOUS", "malicious-skill": "MALICIOUS" };
 
 async function loadSamples() {
   try {
@@ -261,6 +314,7 @@ async function loadSamples() {
     $("samples").innerHTML = health.samples.map((s) => `
       <button class="specimen" data-sample="${esc(s.id)}" aria-pressed="${s.id === selectedSample}">
         <span class="tag">Selected</span>
+        <span class="risk ${esc(expected[s.id] || "")}">Expected: ${esc(expected[s.id] || "unknown")}</span>
         <b>${esc(s.label)}</b><span>${esc(s.blurb)}</span>
       </button>`).join("");
     document.querySelectorAll(".specimen").forEach((btn) => {
