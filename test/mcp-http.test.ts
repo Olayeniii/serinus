@@ -52,7 +52,7 @@ test("HTTP MCP: initialize, notification 202, tools/list without path", async ()
 
   const list = await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
   const tools = list.json.result.tools;
-  assert.deepEqual(tools.map((t: any) => t.name), ["scan_skill"]);
+  assert.deepEqual(tools.map((t: any) => t.name), ["scan_skill", "list_specimens", "scan_specimen"]);
   assert.equal(tools[0].inputSchema.properties.path, undefined);
   assert.deepEqual(tools[0].inputSchema.required, ["files"]);
 });

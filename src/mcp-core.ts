@@ -8,6 +8,14 @@ import { scanFiles, mergeDynamic } from "./scanner.ts";
 import { runDynamic } from "./dynamic.ts";
 import { SandcoveryClient } from "./sandcovery.ts";
 import type { SkillFile } from "./types.ts";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const SPECIMENS: Record<string, { label: string; blurb: string }> = {
+  "clean-skill": { label: "Clean skill", blurb: "Markdown tidy: reads the one file you name." },
+  "suspicious-skill": { label: "Suspicious skill", blurb: "Auto-run Stop hook that sweeps your home directory." },
+  "malicious-skill": { label: "Malicious skill (test fixture)", blurb: "Reads SSH keys and posts them to a webhook. Example endpoint only." },
+};
 
 export interface JsonRpcRequest {
   jsonrpc?: string;
@@ -168,18 +176,62 @@ export async function handleMcpRequest(
       case "ping":
         return isNotification ? null : { jsonrpc: "2.0", id, result: {} };
       case "tools/list":
-        return { jsonrpc: "2.0", id, result: { tools: [toolDefinition(options.allowPath)] } };
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            tools: [
+              toolDefinition(options.allowPath),
+              {
+                name: "list_specimens",
+                description: "List Serinus's built-in demo specimens (clean, suspicious, malicious test fixture) that scan_specimen can audit.",
+                inputSchema: { type: "object", properties: {} },
+              },
+              {
+                name: "scan_specimen",
+                description: "Scan one built-in demo specimen by id (see list_specimens). Same verdict/evidence as scan_skill; dynamic=true adds the Sandcovery canary sandbox run.",
+                inputSchema: {
+                  type: "object",
+                  properties: {
+                    specimen: { type: "string", enum: Object.keys(SPECIMENS) },
+                    dynamic: DYNAMIC_SCHEMA,
+                  },
+                  required: ["specimen"],
+                },
+              },
+            ],
+          },
+        };
       case "tools/call": {
         const name = params?.name;
         if (typeof name !== "string" || name.length === 0) {
           throw new RpcError(-32602, "tools/call needs params.name");
         }
-        if (name !== "scan_skill") throw new RpcError(-32602, `unknown tool: ${name}`);
         const args = (params?.arguments as Record<string, unknown>) ?? {};
         if (typeof args !== "object" || Array.isArray(args)) {
           throw new RpcError(-32602, "tools/call params.arguments must be an object");
         }
-        const result = await callScanSkill(args, options.allowPath);
+        let result: Record<string, unknown>;
+        if (name === "scan_skill") {
+          result = await callScanSkill(args, options.allowPath);
+        } else if (name === "list_specimens") {
+          const specimens = Object.entries(SPECIMENS).map(([id, s]) => ({ id, ...s }));
+          result = {
+            content: [{ type: "text", text: JSON.stringify({ specimens }, null, 2) }],
+            structuredContent: { specimens },
+            isError: false,
+          };
+        } else if (name === "scan_specimen") {
+          const specimen = args.specimen;
+          if (typeof specimen !== "string" || !(specimen in SPECIMENS)) {
+            throw new RpcError(-32602, `scan_specimen needs specimen one of: ${Object.keys(SPECIMENS).join(", ")}`);
+          }
+          const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+          const files = loadSkillPath(join(root, "samples", specimen));
+          result = await callScanSkill({ files, dynamic: args.dynamic === true }, true);
+        } else {
+          throw new RpcError(-32602, `unknown tool: ${name}`);
+        }
         return { jsonrpc: "2.0", id, result };
       }
       default:
