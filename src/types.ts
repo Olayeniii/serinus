@@ -34,6 +34,7 @@ export interface DynamicReport {
   egressEnforced: boolean;
   entrypoint: string;
   exitCode: number | null;
+  exitNote?: string;
   stdout: string;
   stderr: string;
   canaryHits: string[];

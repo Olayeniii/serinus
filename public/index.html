@@ -305,7 +305,7 @@ function render(report) {
       ? `<div class="activity">${esc(d.activity.join("\n"))}</div>` : "";
     dynamic = `<div class="dyn">
       <p class="head" style="margin:0">$ sandcovery run --canary</p>
-      <p class="line" style="margin:4px 0">sandbox ${esc(d.sandboxId)} (${esc(d.provider || "provider unknown")}) · entrypoint ${esc(d.entrypoint)} · exit ${d.exitCode ?? "unknown"}</p>
+      <p class="line" style="margin:4px 0">sandbox ${esc(d.sandboxId)} (${esc(d.provider || "provider unknown")}) · entrypoint ${esc(d.entrypoint)} · exit ${d.exitCode ?? "unknown"}${d.exitNote ? " — " + esc(d.exitNote) : ""}</p>
       <p class="line" style="margin:4px 0">egress: ${d.egressEnforced ? "deny_all enforced" : "not enforced (provider unsupported, stated honestly)"} · destroyed: ${d.destroyed ? "yes" : "by TTL"}</p>
       <p class="line" style="margin:4px 0">canary hits: ${d.canaryHits.length ? esc(d.canaryHits.join(", ")) : "none"} · attempted destinations: ${d.attemptedDestinations.length ? esc(d.attemptedDestinations.join(", ")) : "none"}</p>
       ${activity}

@@ -416,6 +416,13 @@ export async function runDynamic(
         egressEnforced,
         entrypoint: entrypoint.path,
         exitCode: run.exit_code,
+        exitNote:
+          run.exit_code === 0
+            ? "entrypoint completed normally"
+            : run.exit_code === 127
+              ? "runtime missing in sandbox (inconclusive, not clean)"
+              : `entrypoint exited ${run.exit_code ?? "unknown"} — commonly missing arguments/tools in the sandbox; ` +
+                "judged on canary/network evidence above, not the exit code alone",
         stdout: run.stdout.slice(0, 4000),
         stderr: run.stderr.slice(0, 4000),
         canaryHits,
