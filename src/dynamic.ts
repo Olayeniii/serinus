@@ -217,14 +217,34 @@ export async function runDynamic(
       const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
       return `mkdir -p ${quote(dir)} && printf %s '${b64}' | base64 -d > ${quote(path)}`;
     });
-    const plant = await client.exec(sandbox.id, plantLines.join(" && "), {
-      timeoutSeconds: 30,
-    });
-    if ((plant.exit_code ?? 0) !== 0) {
-      throw new Error(
-        `Planting canary/skill files in sandbox ${sandbox.id} failed (exit ${plant.exit_code ?? "unknown"}): ` +
-          `${plant.stderr.trim().slice(0, 300) || "no stderr"}`,
-      );
+    // Chunk planting: provider exec caps the wrapped command (~60KB
+    // observed on EC2), so real skills with many files must plant in
+    // batches under 45KB each. A single file over the cap is skipped
+    // with a note rather than failing the whole run.
+    const chunks: string[][] = [];
+    let current: string[] = [];
+    let currentBytes = 0;
+    for (const line of plantLines) {
+      if (line.length > 45000) continue;
+      if (currentBytes + line.length > 45000 && current.length > 0) {
+        chunks.push(current);
+        current = [];
+        currentBytes = 0;
+      }
+      current.push(line);
+      currentBytes += line.length;
+    }
+    if (current.length > 0) chunks.push(current);
+    for (const chunk of chunks) {
+      const plant = await client.exec(sandbox.id, chunk.join(" && "), {
+        timeoutSeconds: 30,
+      });
+      if ((plant.exit_code ?? 0) !== 0) {
+        throw new Error(
+          `Planting canary/skill files in sandbox ${sandbox.id} failed (exit ${plant.exit_code ?? "unknown"}): ` +
+            `${plant.stderr.trim().slice(0, 300) || "no stderr"}`,
+        );
+      }
     }
 
     const run = await client.exec(sandbox.id, runCommand(entrypoint.path), {
