@@ -150,7 +150,7 @@ export async function handleMcpRequest(
               websiteUrl: "https://serinus.iyforge.xyz",
               icons: [
                 {
-                  src: "https://serinus.iyforge.xyz/favicon.ico",
+                  src: "https://serinus.iyforge.xyz/icon.png",
                   mimeType: "image/png",
                   sizes: ["64x64"],
                 },
