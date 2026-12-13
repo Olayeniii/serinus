@@ -123,7 +123,7 @@ Example MCP config (the stdio transport also accepts `{path}`):
 ```json
 {
   "mcpServers": {
-    "serinus": { "command": "node", "args": ["/path/to/skillcanary/src/mcp.ts"] }
+    "serinus": { "command": "node", "args": ["/path/to/serinus/src/mcp.ts"] }
   }
 }
 ```
