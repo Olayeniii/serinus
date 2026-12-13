@@ -44,14 +44,22 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? "/", "http://localhost");
 
-    if (req.method === "GET" && url.pathname === "/") {
+    if ((req.method === "GET" || req.method === "HEAD") && url.pathname === "/") {
       const html = readFileSync(join(root, "public", "index.html"), "utf8");
       res.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
+        "Content-Length": Buffer.byteLength(html),
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
       });
-      res.end(html);
+      res.end(req.method === "HEAD" ? undefined : html);
+      return;
+    }
+
+    if (req.method === "GET" && url.pathname === "/favicon.ico") {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#000"/><text x="16" y="23" font-family="monospace" font-size="20" fill="#33e0ff" text-anchor="middle">S</text></svg>`;
+      res.writeHead(200, { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" });
+      res.end(svg);
       return;
     }
 
