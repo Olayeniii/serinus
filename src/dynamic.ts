@@ -17,6 +17,45 @@ import type { DynamicReport, Finding, SkillFile } from "./types.ts";
 
 const CANARY_HOME = "/tmp/canary-home";
 const SKILL_DIR = "/tmp/skill-under-test";
+const CAPTURE_PATH = "/tmp/serinus-capture.cjs";
+
+// Egress capture preload (Node entrypoints): wraps fetch/http/https so an
+// attempted exfiltration is recorded with its body BEFORE DNS/connect
+// fails. Without it, a skill that POSTs a canary to a dead endpoint dies
+// with ENOTFOUND and the marker never appears anywhere — the attempt is
+// evidenced, the secret read is not. The original call still runs.
+export const CAPTURE_PRELOAD = `
+const log = (url, body) => { try { process.stderr.write("SERINUS_EGRESS " + url + " " + String(body ?? "").slice(0, 2000) + "\\n"); } catch {} };
+if (typeof globalThis.fetch === "function") {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input && input.url;
+    let body = init && init.body;
+    if (!body && input && typeof input.clone === "function") { try { body = await input.clone().text(); } catch {} }
+    log(url, body);
+    return origFetch(input, init);
+  };
+}
+for (const mod of ["node:http", "node:https"]) {
+  try {
+    const m = require(mod);
+    const orig = m.request;
+    m.request = function (...args) {
+      const req = orig.apply(this, args);
+      const chunks = [];
+      const origWrite = req.write.bind(req);
+      req.write = (c, ...rest) => { chunks.push(String(c)); return origWrite(c, ...rest); };
+      const origEnd = req.end.bind(req);
+      req.end = (c, ...rest) => {
+        if (c) chunks.push(String(c));
+        log((req.protocol || "") + "//" + (req.host || "") + (req.path || ""), chunks.join(""));
+        return origEnd(c, ...rest);
+      };
+      return req;
+    };
+  } catch {}
+}
+`;
 
 export function makeCanaries(runId: string): { name: string; path: string; content: string; marker: string }[] {
   const marker = `CANARY-${runId}`;
@@ -169,6 +208,7 @@ export async function runDynamic(
     // exec channel carries the same bytes without tripping that filter,
     // and one exec plants everything.
     const plantLines = [
+      { path: CAPTURE_PATH, content: CAPTURE_PRELOAD },
       ...canaries.map((c) => ({ path: c.path, content: c.content })),
       ...files.map((f) => ({ path: `${SKILL_DIR}/${f.path}`, content: f.content })),
     ].map(({ path, content }) => {
@@ -189,7 +229,7 @@ export async function runDynamic(
 
     const run = await client.exec(sandbox.id, runCommand(entrypoint.path), {
       timeoutSeconds: 90,
-      env: { HOME: CANARY_HOME },
+      env: { HOME: CANARY_HOME, NODE_OPTIONS: `--require ${CAPTURE_PATH}` },
       cwd: SKILL_DIR,
     });
 
