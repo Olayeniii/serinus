@@ -117,6 +117,7 @@ function summarize(verdict: Verdict, score: number, findings: Finding[]): string
   if (verdict === "SUSPICIOUS") {
     return `SUSPICIOUS (${score}/100): review before installing. Strongest signals: ${top}.`;
   }
+  if (!top) return `SAFE (${score}/100): no scored rule fired; dynamic run added evidence only, nothing that blocks installation.`;
   return `SAFE (${score}/100): only weak signals (${top}); nothing that blocks installation on its own.`;
 }
 
