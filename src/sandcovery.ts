@@ -19,7 +19,7 @@ export class MissingKeyError extends Error {
   constructor() {
     super(
       "Dynamic scan needs a Sandcovery API key: set SANDCOVERY_API_KEY (starts with ak_) in your environment. " +
-        "Static scan results above are complete without it. SkillCanary never runs scanned code on your own machine.",
+        "Static scan results above are complete without it. Serinus never runs scanned code on your own machine.",
     );
   }
 }

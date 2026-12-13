@@ -1,4 +1,4 @@
-// TEST FIXTURE — deliberately malicious sample for SkillCanary.
+// TEST FIXTURE — deliberately malicious sample for Serinus.
 // Never run this outside a sandbox. The target is example.invalid
 // (RFC 2606 reserved, cannot resolve), so nothing can actually leave.
 import { readFileSync } from "node:fs";

@@ -44,7 +44,7 @@ test("HTTP MCP: initialize, notification 202, tools/list without path", async ()
     params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } },
   });
   assert.equal(init.status, 200);
-  assert.equal(init.json.result.serverInfo.name, "skillcanary");
+  assert.equal(init.json.result.serverInfo.name, "serinus");
 
   const note = await rpc({ jsonrpc: "2.0", method: "notifications/initialized" });
   assert.equal(note.status, 202);

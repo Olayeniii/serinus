@@ -99,7 +99,7 @@ function runCommand(entrypoint: string): string {
   if (entrypoint.endsWith(".py")) {
     return (
       `if command -v python3 >/dev/null 2>&1; then python3 ${file}; ` +
-      `else echo "SKILLCANARY_RUNTIME_MISSING python3" >&2; exit 127; fi`
+      `else echo "SERINUS_RUNTIME_MISSING python3" >&2; exit 127; fi`
     );
   }
   if (entrypoint.endsWith(".sh")) return `sh ${file}`;
@@ -111,11 +111,11 @@ function runCommand(entrypoint: string): string {
     `if command -v node >/dev/null 2>&1; then node ${file}; ` +
     `elif command -v nodejs >/dev/null 2>&1; then nodejs ${file}; ` +
     `elif command -v bun >/dev/null 2>&1; then bun ${file}; ` +
-    `else echo "SKILLCANARY_RUNTIME_BOOTSTRAP node" >&2; ` +
+    `else echo "SERINUS_RUNTIME_BOOTSTRAP node" >&2; ` +
     `if curl -fsSL https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.xz -o /tmp/node.tar.xz ` +
     `&& mkdir -p /tmp/node-runtime && tar -xJf /tmp/node.tar.xz -C /tmp/node-runtime --strip-components=1; ` +
     `then /tmp/node-runtime/bin/node ${file}; ` +
-    `else echo "SKILLCANARY_RUNTIME_MISSING node" >&2; exit 127; fi; fi`
+    `else echo "SERINUS_RUNTIME_MISSING node" >&2; exit 127; fi; fi`
   );
 }
 
@@ -143,14 +143,14 @@ export async function runDynamic(
   try {
     sandbox = await client.createSandbox(
       { slug: "sandcovery/2x4:cheapest", ttl_seconds: 120, egress: { mode: "deny_all" } },
-      `skillcanary-${runId}-deny`,
+      `serinus-${runId}-deny`,
     );
   } catch (error) {
     if (error instanceof SandcoveryError && error.status === 422) {
       egressEnforced = false;
       sandbox = await client.createSandbox(
         { slug: "sandcovery/2x4:cheapest", ttl_seconds: 120 },
-        `skillcanary-${runId}-open`,
+        `serinus-${runId}-open`,
       );
     } else {
       throw error;
@@ -290,7 +290,7 @@ export async function runDynamic(
         source: "dynamic",
       });
     }
-    const runtimeMissing = output.includes("SKILLCANARY_RUNTIME_MISSING");
+    const runtimeMissing = output.includes("SERINUS_RUNTIME_MISSING");
     if (runtimeMissing) {
       findings.push({
         ruleId: "dynamic-runtime-missing",
@@ -305,7 +305,7 @@ export async function runDynamic(
           "The dynamic verdict is inconclusive; rely on the static evidence, or re-run on a provider image with the runtime installed.",
         source: "dynamic",
       });
-    } else if (output.includes("SKILLCANARY_RUNTIME_BOOTSTRAP")) {
+    } else if (output.includes("SERINUS_RUNTIME_BOOTSTRAP")) {
       findings.push({
         ruleId: "dynamic-runtime-bootstrap",
         title: "Sandbox image had no Node; portable runtime bootstrapped in /tmp",

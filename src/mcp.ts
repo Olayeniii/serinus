@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * SkillCanary MCP server (stdio, JSON-RPC 2.0, newline-delimited).
+ * Serinus MCP server (stdio, JSON-RPC 2.0, newline-delimited).
  * An agent calls scan_skill BEFORE installing a skill and gets a verdict
  * with a scored evidence trail. No dependencies; protocol handling lives
  * in mcp-core.ts, shared with the streamable-HTTP endpoint (POST /mcp).

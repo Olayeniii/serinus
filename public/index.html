@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="SkillCanary audits AI-agent skills before install: static scan plus a Sandcovery sandbox run planted with canary secrets.">
-<title>skillcanary — tty</title>
+<meta name="description" content="Serinus audits AI-agent skills before install: static scan plus a Sandcovery sandbox run planted with canary secrets.">
+<title>serinus — tty</title>
 <style>
   :root{
     --bg:#02080b; --bg2:#04141a;
@@ -164,12 +164,12 @@
 <body>
 <main class="term">
   <div class="status">
-    <span><b>skillcanary</b> · canary division · tty0</span>
+    <span><b>serinus</b> · canary division · tty0</span>
     <span class="mcp">mcp: <a href="https://github.com/Olayeniii/skillcanary">scan_skill</a> · github.com/Olayeniii/skillcanary</span>
   </div>
 
   <div class="boot">
-    <p class="line"><span class="prompt">visitor@skillcanary<span class="path">:~$</span></span> <span class="cmd">whoami</span></p>
+    <p class="line"><span class="prompt">visitor@serinus<span class="path">:~$</span></span> <span class="cmd">whoami</span></p>
     <p class="line comment"># an auditor for AI-agent skills. it reads a skill, runs its script in a</p>
     <p class="line comment"># disposable sandbox planted with canary secrets, and prints a verdict</p>
     <p class="line comment"># with evidence — before your agent installs anything on trust.</p>
@@ -182,7 +182,7 @@
   </div>
 
   <section aria-label="Choose what to scan">
-    <p class="line" style="margin:20px 0 0"><span class="prompt">visitor@skillcanary<span class="path">:~$</span></span> <span class="cmd">ls specimens/</span> <span class="comment"># pick one, or paste your own below</span></p>
+    <p class="line" style="margin:20px 0 0"><span class="prompt">visitor@serinus<span class="path">:~$</span></span> <span class="cmd">ls specimens/</span> <span class="comment"># pick one, or paste your own below</span></p>
     <div class="menu" id="samples"></div>
 
     <label for="paste-name"><span class="prompt">$</span> cat &gt; <span class="dim">(filename)</span></label>
@@ -203,7 +203,7 @@
   </section>
 
   <section class="report" aria-label="Inspection report">
-    <p class="line" style="margin:0"><span class="prompt">visitor@skillcanary<span class="path">:~$</span></span> <span class="cmd">./report</span> <span class="comment"># output streams here</span></p>
+    <p class="line" style="margin:0"><span class="prompt">visitor@serinus<span class="path">:~$</span></span> <span class="cmd">./report</span> <span class="comment"># output streams here</span></p>
     <div id="output" aria-live="polite">
       <p class="empty"># nothing inspected yet. execute the malicious specimen: expect a
       MALICIOUS banner, SSH-key access, a webhook POST, and instructions telling the
@@ -310,7 +310,7 @@ function render(report) {
       ? rows
       : `<p class="empty"># ledger empty. no rule fired on this specimen. that is what clean looks like.</p>`}
     ${dynamic}
-    <p class="line dim">visitor@skillcanary:~$ <span aria-hidden="true">▌</span></p>`;
+    <p class="line dim">visitor@serinus:~$ <span aria-hidden="true">▌</span></p>`;
 }
 
 $("run").addEventListener("click", async () => {

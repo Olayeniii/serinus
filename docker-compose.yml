@@ -1,7 +1,7 @@
 services:
-  skillcanary:
+  serinus:
     build: .
-    container_name: skillcanary
+    container_name: serinus
     restart: unless-stopped
     ports:
       - "4173:4173"

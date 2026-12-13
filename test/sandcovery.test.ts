@@ -62,7 +62,7 @@ function fakeSandcovery(options?: {
         return json(200, {
           exit_code: 127,
           stdout: "",
-          stderr: "SKILLCANARY_RUNTIME_BOOTSTRAP node\nSKILLCANARY_RUNTIME_MISSING node",
+          stderr: "SERINUS_RUNTIME_BOOTSTRAP node\nSERINUS_RUNTIME_MISSING node",
         });
       }
       if (options?.networkFailure) {

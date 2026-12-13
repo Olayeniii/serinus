@@ -56,7 +56,7 @@ test("MCP: initialize, tools/list, tools/call scan_skill on the malicious sample
 
   const byId = new Map(responses.map((r) => [r.id, r]));
   const init = byId.get(1)?.result as { serverInfo: { name: string } };
-  assert.equal(init.serverInfo.name, "skillcanary");
+  assert.equal(init.serverInfo.name, "serinus");
 
   const tools = (byId.get(2)?.result as { tools: { name: string }[] }).tools;
   assert.deepEqual(tools.map((t) => t.name), ["scan_skill"]);

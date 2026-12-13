@@ -1,10 +1,21 @@
-# SkillCanary
+# Serinus
 
-**Don't install that skill.**
+**Don't install that skill. Send the canary in first.**
+
+A pre-flight run for agent skills: static read, then execution proof in a
+Sandcovery sandbox planted with canary secrets. Plug it into any MCP client
+by URL — no install.
 
 Live demo: https://skillcanary.iyforge.xyz · Public MCP endpoint: https://skillcanary.iyforge.xyz/mcp · MCP tool: `scan_skill`
+(demo host kept from the project's earlier working name; the product is Serinus)
 
-AI-agent skills are instructions plus code your agent runs on trust. SkillCanary
+Prior art, honestly: skill scanners and canary-sandbox tools already exist
+(e.g. SkillScan, skill-shield, skillfuse). Serinus's angle is the
+combination — a public MCP endpoint any agent can call by URL, Sandcovery
+execution evidence with its activity log, and limits reported as plainly as
+findings.
+
+AI-agent skills are instructions plus code your agent runs on trust. Serinus
 audits a skill *before* an agent installs it, in two passes:
 
 1. **Static scan** of `SKILL.md`, scripts and config for credential access
@@ -31,7 +42,7 @@ so we reviewed skills as plain text first and installed only a vetted subset.
 Another skill shipped an auto-run Stop hook that would execute a script for up
 to 600 seconds on every session stop — we stripped the hook before installing.
 Both times, the only thing between the agent and arbitrary code was a human
-reading files by hand. SkillCanary is that review, automated, with a sandbox
+reading files by hand. Serinus is that review, automated, with a sandbox
 canary test for the part static reading can't prove.
 
 ## Quick start
@@ -112,7 +123,7 @@ Example MCP config (the stdio transport also accepts `{path}`):
 ```json
 {
   "mcpServers": {
-    "skillcanary": { "command": "node", "args": ["/path/to/skillcanary/src/mcp.ts"] }
+    "serinus": { "command": "node", "args": ["/path/to/skillcanary/src/mcp.ts"] }
   }
 }
 ```
@@ -138,7 +149,7 @@ challenge page), exec the entrypoint with `HOME` pointed at the canary home
 runtime), grep for leaked canaries, pull the sandbox's Sandcovery activity
 log as evidence, then `DELETE /sandboxes/{id}`. If no candidate provider can enforce `deny_all`,
 Sandcovery answers `422 unsupported` (it never silently ignores an option);
-SkillCanary then retries without it and records that honestly in the evidence —
+Serinus then retries without it and records that honestly in the evidence —
 the sandbox is disposable and the secrets are fake, so nothing real is at risk.
 
 Verified live on 2026-12-12 with an accountless trial organization: the

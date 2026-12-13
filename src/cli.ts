@@ -5,10 +5,10 @@ import { runDynamic } from "./dynamic.ts";
 import { SandcoveryClient, MissingKeyError } from "./sandcovery.ts";
 import type { ScanReport } from "./types.ts";
 
-const USAGE = `SkillCanary — don't install that skill.
+const USAGE = `Serinus — don't install that skill.
 
 Usage:
-  skillcanary scan <path> [--dynamic] [--json]
+  serinus scan <path> [--dynamic] [--json]
 
   scan <path>    Static-scan a skill directory (or single file).
   --dynamic      Also run the skill's entrypoint in a Sandcovery sandbox

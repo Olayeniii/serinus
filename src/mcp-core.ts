@@ -143,7 +143,7 @@ export async function handleMcpRequest(
           result: {
             protocolVersion: requested,
             capabilities: { tools: { listChanged: false } },
-            serverInfo: { name: "skillcanary", version: "0.1.0" },
+            serverInfo: { name: "serinus", version: "0.1.0" },
             instructions:
               "Call scan_skill before installing any agent skill. MALICIOUS means do not install; " +
               "SUSPICIOUS means show the evidence to the user first.",

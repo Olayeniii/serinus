@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: skillcanary
+    name: serinus
     runtime: docker
     plan: free
     envVars:

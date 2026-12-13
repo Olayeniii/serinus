@@ -99,7 +99,7 @@ const server = createServer(async (req, res) => {
         res.writeHead(405, { Allow: "POST", "Content-Type": "application/json" });
         res.end(JSON.stringify({
           jsonrpc: "2.0", id: null,
-          error: { code: -32000, message: "SkillCanary MCP is stateless: POST JSON-RPC requests to /mcp (no SSE stream)." },
+          error: { code: -32000, message: "Serinus MCP is stateless: POST JSON-RPC requests to /mcp (no SSE stream)." },
         }));
         return;
       }
@@ -140,7 +140,7 @@ const server = createServer(async (req, res) => {
 
 const port = Number(process.env.PORT ?? 4173);
 server.listen(port, () => {
-  console.log(`SkillCanary web demo: http://localhost:${port}`);
+  console.log(`Serinus web demo: http://localhost:${port}`);
   console.log(
     process.env.SANDCOVERY_API_KEY
       ? "Dynamic canary runs: enabled (SANDCOVERY_API_KEY set)."
