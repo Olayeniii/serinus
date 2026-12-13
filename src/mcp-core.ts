@@ -143,7 +143,19 @@ export async function handleMcpRequest(
           result: {
             protocolVersion: requested,
             capabilities: { tools: { listChanged: false } },
-            serverInfo: { name: "serinus", version: "0.1.0" },
+            serverInfo: {
+              name: "serinus",
+              title: "Serinus",
+              version: "0.1.0",
+              websiteUrl: "https://serinus.iyforge.xyz",
+              icons: [
+                {
+                  src: "https://serinus.iyforge.xyz/favicon.ico",
+                  mimeType: "image/png",
+                  sizes: ["64x64"],
+                },
+              ],
+            },
             instructions:
               "Call scan_skill before installing any agent skill. MALICIOUS means do not install; " +
               "SUSPICIOUS means show the evidence to the user first.",
