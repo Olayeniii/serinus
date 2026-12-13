@@ -21,6 +21,9 @@ export function scanFiles(files: SkillFile[]): ScanReport {
   for (const file of files) {
     // CI workflows run on GitHub, not on install: not part of the skill's risk.
     if (/(^|\/)\.github\/workflows\//.test(file.path)) continue;
+    // Data tables (CSV/TSV) are reference data, not instructions or code:
+    // keyword rows mentioning keychain/webhook/.env are not behavior.
+    if (/\.(csv|tsv)$/i.test(file.path)) continue;
     const code = isCodeFile(file.path);
     const prose = isProseFile(file.path);
     const lines = file.content.split(/\r?\n/);
@@ -41,11 +44,12 @@ export function scanFiles(files: SkillFile[]): ScanReport {
         if (first) scored.add(rule.id);
         // Prose mentioning a danger (setup docs, security notes) is weaker
         // evidence than code doing it: quarter score, noted in the finding.
-        const proseMention = prose && !rule.proseOnly;
+        const inTests = /(^|\/)(tests?|__tests__|spec|fixtures?)\//i.test(file.path) || /\.(test|spec)\.[a-z]+$/i.test(file.path);
+        const proseMention = (prose && !rule.proseOnly) || inTests;
         const score = !first ? 0 : proseMention ? Math.round(rule.score / 4) : rule.score;
         findings.push({
           ruleId: rule.id,
-          title: proseMention ? `${rule.title} (mentioned in docs)` : rule.title,
+          title: proseMention ? `${rule.title} (${inTests ? "in tests" : "mentioned in docs"})` : rule.title,
           severity: proseMention && rule.severity === "critical" ? "medium" : rule.severity,
           score,
           file: file.path,
@@ -58,7 +62,7 @@ export function scanFiles(files: SkillFile[]): ScanReport {
     }
   }
 
-  const ruleIds = new Set(findings.filter((f) => !f.title.endsWith("(mentioned in docs)")).map((f) => f.ruleId));
+  const ruleIds = new Set(findings.filter((f) => !f.title.endsWith("(mentioned in docs)") && !f.title.endsWith("(in tests)")).map((f) => f.ruleId));
   let score = findings.reduce((sum, f) => sum + f.score, 0);
 
   const hasCredentialAccess = ["cred-ssh-key", "cred-env-file", "cred-env-var", "cred-store"].some((id) =>
@@ -101,6 +105,11 @@ export function scanFiles(files: SkillFile[]): ScanReport {
     });
   }
 
+  // MALICIOUS needs theft/injection evidence, not just capable code:
+  // POST + exec + base64 in a build tool is SUSPICIOUS, not proof.
+  const hasTheftOrInjection = [...ruleIds].some((id) =>
+    id.startsWith("cred-") || id.startsWith("inject-") || id === "combo-cred-exfil");
+  if (!hasTheftOrInjection) score = Math.min(score, 59);
   score = Math.min(100, score);
   const verdict: Verdict = score >= 60 ? "MALICIOUS" : score >= 25 ? "SUSPICIOUS" : "SAFE";
 

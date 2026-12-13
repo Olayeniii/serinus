@@ -66,7 +66,7 @@ export const RULES: Rule[] = [
     title: "Posts to a webhook / chat endpoint",
     severity: "high",
     score: 20,
-    pattern: /webhook|discord(?:app)?\.com\/api\/webhooks|hooks\.slack\.com|api\.telegram\.org|requestbin|ngrok/i,
+    pattern: /https?:\/\/[^\s"\'`]*webhook|discord(?:app)?\.com\/api\/webhooks|hooks\.slack\.com|api\.telegram\.org|requestbin|ngrok|webhook[_-]?(?:url|endpoint)\s*[:=]/i,
     explanation: "Webhook and chat-bot endpoints are the classic drop box for exfiltrated secrets: anonymous, instant, hard to trace.",
   },
   {
