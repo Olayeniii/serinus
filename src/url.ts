@@ -63,7 +63,18 @@ export async function loadSkillUrl(raw: string): Promise<SkillFile[]> {
       `https://api.github.com/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`,
       { headers: { "user-agent": "serinus-scan/0.1", accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(20000) },
     );
-    if (!treeRes.ok) throw new Error(`GitHub repo ${owner}/${repo} lookup failed: HTTP ${treeRes.status}`);
+    if (!treeRes.ok) {
+      // Unauthenticated GitHub API rate-limits shared IPs (403). Fall back
+      // to the skill's SKILL.md via raw, which is not rate-limited the
+      // same way; say plainly that only that file was scanned.
+      if (subpath) {
+        const content = await fetchText(
+          `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${subpath}/SKILL.md`,
+        );
+        return [{ path: "SKILL.md", content }];
+      }
+      throw new Error(`GitHub repo ${owner}/${repo} lookup failed: HTTP ${treeRes.status} (API rate limit? scan a skill folder URL instead)`);
+    }
     const tree = (await treeRes.json()) as { tree?: { path: string; type: string; size?: number }[] };
     const entries = (tree.tree ?? [])
       .filter((e) => e.type === "blob" && TEXT_EXT.test(e.path) && (e.size ?? 0) <= MAX_FILE_BYTES)
