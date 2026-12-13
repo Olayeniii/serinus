@@ -179,15 +179,27 @@ static verdict still prints in full. There is deliberately **no local dynamic
 fallback**: running untrusted skill code on the host, even in a temp HOME, is
 not isolation.
 
-## Field reports
+## Field reports: three agents audited their own libraries
 
-Three agents audited their own installed skill libraries with Serinus on
-submission day: 110 + 102 + 98 skills, **zero false MALICIOUS**, dynamic
-sandbox reruns on the suspicious ones with zero canary hits. The audits
-also caught real Serinus bugs (documentation false positives, a sandbox
-payload-size cap), fixed the same day. ChatGPT's verdict after validating
-against the specimens: "Keep Serinus as a mandatory checkpoint before
-installing third-party skills."
+Serinus was stress-tested against real installed skill libraries, not
+only its built-in specimens. Static pass over every skill, dynamic
+sandbox runs on the suspicious ones with script entrypoints.
+
+| Library | Skills | SAFE | SUSPICIOUS | MALICIOUS |
+|---|---|---|---|---|
+| Muse (ours) | 110 | 105 | 5 | 0 |
+| Ember (second Muse) | 102 | 100 | 2 | 0 |
+| ChatGPT | 98 | 98 | 0 | 0 |
+
+- Dynamic reruns: zero canary hits and zero outbound destinations across
+  every completed run. One fair escalation — a decompiler skill that
+  reached for the network in the sandbox moved SAFE 18 → SUSPICIOUS 33.
+- ChatGPT validated Serinus against the three specimens first
+  (SAFE 0 / SUSPICIOUS 54 / MALICIOUS 100), then concluded: "Keep Serinus
+  as a mandatory checkpoint before installing third-party skills."
+- The audits also caught real Serinus bugs — documentation false
+  positives, data-table keyword flags, a sandbox payload-size cap, a
+  GitHub rate-limit path — each fixed and re-verified the same day.
 
 ## Honest limitations
 
