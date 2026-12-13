@@ -166,6 +166,44 @@ static verdict still prints in full. There is deliberately **no local dynamic
 fallback**: running untrusted skill code on the host, even in a temp HOME, is
 not isolation.
 
+## Field reports: three agents audited their own libraries
+
+On submission day we stress-tested Serinus against real installed skill
+libraries — ours, a second agent's, and ChatGPT's — instead of only the
+built-in specimens. Static pass over every skill; dynamic sandbox runs on
+the suspicious ones with script entrypoints.
+
+| Library | Skills | SAFE | SUSPICIOUS | MALICIOUS |
+|---|---|---|---|---|
+| Ours (Muse) | 110 | 105 | 5 | 0 |
+| Ember (second Muse) | 102 | 100 | 2 | 0 |
+| ChatGPT | 98 | 98 | 0 | 0 |
+
+What the audits caught in Serinus itself, fixed the same day:
+
+- A real GitHub repo first scored MALICIOUS 100 on documentation pattern
+  matches (setup docs mentioning `.env`, a CI workflow POST, a defensive
+  phrase list). Docs mentions are now discounted, CI workflows excluded,
+  defensive context recognised, and each rule scores once per skill
+  however many vendored files repeat it.
+- CSV data rows mentioning "keychain"/"webhook", test files, and a file
+  named `ngrok.svg` flagged two design skills as MALICIOUS. Data tables
+  are now skipped, tests discounted, webhook requires endpoint context,
+  and MALICIOUS requires credential-access or injection evidence —
+  capable code alone caps at SUSPICIOUS.
+- Dynamic runs on 12 entrypoint skills: only 3 completed. Sandcovery's
+  exec size cap broke file planting for real skills (88–500 files);
+  planting is now chunked. The completed runs had zero canary hits and
+  zero attempted destinations; failures were honest errors, never
+  false-clean.
+
+ChatGPT's independent verdict after auditing its 98 skills and validating
+against the three specimens (SAFE 0 / SUSPICIOUS 54 / MALICIOUS 100):
+"Keep Serinus as a mandatory checkpoint before installing third-party
+skills." Its caveat stands and we repeat it: a static pass over
+instruction files is not proof of runtime behaviour — that is what the
+dynamic canary run is for.
+
 ## Honest limitations
 
 - Static rules are heuristics. A determined attacker can obfuscate past regexes;
