@@ -8,7 +8,7 @@
 <style>
   :root{
     --bg:#02080b; --bg2:#04141a;
-    --phos:#33e0ff; --phos-dim:#4fc3d9; --phos-faint:#2f8fa3;
+    --phos:#33e0ff; --phos-dim:#4fc3d9; --phos-faint:#5fb6c9;
     --paper:#d3e6ea; --paper-dim:#93b3ba;
     --canary:#ffd21f; --alarm:#ff4b33; --safe:#4dff6a;
     --mono:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
@@ -118,7 +118,7 @@
   /* report = streamed output */
   .report{margin-top:26px;border-top:1px dashed #1d4a57;padding-top:16px}
   .banner{
-    white-space:pre;overflow-x:auto;font-weight:700;line-height:1.25;
+    white-space:pre;overflow-x:auto;max-width:100%;font-weight:700;line-height:1.25;
     font-size:clamp(13px,2.6vw,17px);margin:10px 0 4px;
   }
   .banner.SAFE{color:var(--safe)} .banner.SUSPICIOUS{color:var(--canary)} .banner.MALICIOUS{color:var(--alarm)}
@@ -133,7 +133,7 @@
   .sev.medium{color:#e3cf8a} .sev.low,.sev.info{color:var(--paper-dim)}
   .snippet{
     background:#020a0d;border-left:3px solid #1d4a57;padding:8px 12px;margin:6px 0 6px 2ch;
-    overflow-x:auto;white-space:pre;color:var(--paper-dim);font-size:13.5px;
+    white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;color:var(--paper-dim);font-size:13.5px;
   }
   .why{color:var(--paper-dim);max-width:76ch;margin-left:2ch}
   .where{color:var(--phos-faint);font-size:13.5px}
@@ -156,6 +156,8 @@
   footer p{margin:2px 0}
   @media (max-width:520px){
     body{font-size:14px}
+    .banner{font-size:11.5px}
+    .scorebar{font-size:11.5px}
     .status .mcp{display:none}
     .why,.snippet,.activity{margin-left:0}
   }
@@ -279,7 +281,15 @@ function scorebar(verdict, score) {
 }
 
 function render(report) {
-  const rows = report.findings.map((f, i) => `
+  const sevRank = {critical:0, high:1, medium:2, low:3, info:4};
+  const seen = new Map();
+  for (const f of report.findings) {
+    const key = f.ruleId || f.title;
+    if (!seen.has(key) || f.score > seen.get(key).score) seen.set(key, f);
+  }
+  const findings = [...seen.values()].sort((a,b) =>
+    (sevRank[a.severity] ?? 5) - (sevRank[b.severity] ?? 5) || b.score - a.score);
+  const rows = findings.map((f, i) => `
     <div class="finding reveal" style="animation-delay:${reduced ? 0 : Math.min(i * 60, 600)}ms">
       <div class="head"><span class="sev ${esc(f.severity)}">[${esc(f.severity.toUpperCase())} +${f.score}]</span>
       ${esc(f.title)} <span class="where">${esc(f.file)}${f.line > 0 ? ":" + f.line : ""} (${esc(f.source)})</span></div>
@@ -308,7 +318,8 @@ function render(report) {
     ${banner(report.verdict, report.score, report.filesScanned)}
     ${scorebar(report.verdict, report.score)}
     <p class="summary">${esc(report.summary)}</p>
-    ${report.findings.length
+    <p class="line dim" style="margin:0 0 16px"># limits: static rules are heuristics; dynamic runs the entrypoint once${report.dynamic && !report.dynamic.egressEnforced ? "; egress deny_all could not be enforced on this provider" : ""}. SUSPICIOUS means a human should look.</p>
+    ${findings.length
       ? rows
       : `<p class="empty"># ledger empty. no rule fired on this specimen. that is what clean looks like.</p>`}
     ${dynamic}
