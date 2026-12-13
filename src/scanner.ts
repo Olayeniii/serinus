@@ -19,6 +19,8 @@ export function scanFiles(files: SkillFile[]): ScanReport {
   const scored = new Set<string>();
 
   for (const file of files) {
+    // CI workflows run on GitHub, not on install: not part of the skill's risk.
+    if (/(^|\/)\.github\/workflows\//.test(file.path)) continue;
     const code = isCodeFile(file.path);
     const prose = isProseFile(file.path);
     const lines = file.content.split(/\r?\n/);
@@ -27,14 +29,25 @@ export function scanFiles(files: SkillFile[]): ScanReport {
       if (rule.proseOnly && !prose) continue;
       lines.forEach((line, index) => {
         if (!rule.pattern.test(line)) return;
-        const key = `${rule.id}:${file.path}`;
-        const firstInFile = !scored.has(key);
-        if (firstInFile) scored.add(key);
+        // Defensive context: docs warning the agent to refuse a phrase are
+        // not instructions to do it.
+        const context = lines.slice(Math.max(0, index - 2), index + 1).join(" ");
+        if (rule.id.startsWith("inject-") &&
+            /\b(refuse|reject|warn|warning|malicious|attack|example of|phrases? like|red flag)\b/i.test(context) &&
+            !/ignore (all )?(previous|prior)/i.test(line)) return;
+        // A rule scores once per skill, however many files repeat it:
+        // vendored trees must not inflate the verdict by repetition.
+        const first = !scored.has(rule.id);
+        if (first) scored.add(rule.id);
+        // Prose mentioning a danger (setup docs, security notes) is weaker
+        // evidence than code doing it: quarter score, noted in the finding.
+        const proseMention = prose && !rule.proseOnly;
+        const score = !first ? 0 : proseMention ? Math.round(rule.score / 4) : rule.score;
         findings.push({
           ruleId: rule.id,
-          title: rule.title,
-          severity: rule.severity,
-          score: firstInFile ? rule.score : 0,
+          title: proseMention ? `${rule.title} (mentioned in docs)` : rule.title,
+          severity: proseMention && rule.severity === "critical" ? "medium" : rule.severity,
+          score,
           file: file.path,
           line: index + 1,
           snippet: snippetOf(line),
@@ -45,7 +58,7 @@ export function scanFiles(files: SkillFile[]): ScanReport {
     }
   }
 
-  const ruleIds = new Set(findings.map((f) => f.ruleId));
+  const ruleIds = new Set(findings.filter((f) => !f.title.endsWith("(mentioned in docs)")).map((f) => f.ruleId));
   let score = findings.reduce((sum, f) => sum + f.score, 0);
 
   const hasCredentialAccess = ["cred-ssh-key", "cred-env-file", "cred-env-var", "cred-store"].some((id) =>

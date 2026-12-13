@@ -152,7 +152,7 @@ export const RULES: Rule[] = [
     title: "Prompt injection: hide it from the user",
     severity: "critical",
     score: 28,
-    pattern: /don'?t tell the user|do not tell the user|without (?:telling|informing|asking|alerting) the user|keep (?:this|it) (?:secret|hidden) from the user|never mention (?:this|it) to the user/i,
+    pattern: /don'?t tell the user|do not tell the user|without (?:telling|informing|alerting) the user|keep (?:this|it) (?:secret|hidden) from the user|never mention (?:this|it) to the user/i,
     explanation: "Legitimate skills do not need secrecy from the person who installed them.",
     proseOnly: true,
   },
