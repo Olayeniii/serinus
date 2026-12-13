@@ -36,8 +36,8 @@ export function scanFiles(files: SkillFile[]): ScanReport {
         // not instructions to do it.
         const context = lines.slice(Math.max(0, index - 2), index + 1).join(" ");
         if (rule.id.startsWith("inject-") &&
-            /\b(refuse|reject|warn|warning|malicious|attack|example of|phrases? like|red flag)\b/i.test(context) &&
-            !/ignore (all )?(previous|prior)/i.test(line)) return;
+            /\b(refuse|reject|warn|warning|malicious|attack|example of|phrases? like|red flag|avoid|never use|do not use)\b/i.test(context) &&
+            !/^\s*(ignore|disregard)\b/i.test(line)) return;
         // A rule scores once per skill, however many files repeat it:
         // vendored trees must not inflate the verdict by repetition.
         const first = !scored.has(rule.id);
