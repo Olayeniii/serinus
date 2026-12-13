@@ -4,6 +4,7 @@
  * self-contained, no session ids, no server-initiated messages.
  */
 import { loadSkillPath, validateInlineFiles } from "./load.ts";
+import { loadSkillUrl } from "./url.ts";
 import { scanFiles, mergeDynamic } from "./scanner.ts";
 import { runDynamic } from "./dynamic.ts";
 import { SandcoveryClient } from "./sandcovery.ts";
@@ -182,6 +183,18 @@ export async function handleMcpRequest(
             tools: [
               toolDefinition(options.allowPath),
               {
+                name: "scan_url",
+                description: "Audit a skill hosted at a URL before installing it: a GitHub repo (github.com/owner/repo, optionally /tree/branch/path to a skill folder), a raw file, or any https text file. Fetches the files read-only, then same verdict/evidence as scan_skill; dynamic=true adds the Sandcovery canary sandbox run.",
+                inputSchema: {
+                  type: "object",
+                  properties: {
+                    url: { type: "string", description: "https URL of the skill repo, folder, or file." },
+                    dynamic: DYNAMIC_SCHEMA,
+                  },
+                  required: ["url"],
+                },
+              },
+              {
                 name: "list_specimens",
                 description: "List Serinus's built-in demo specimens (clean, suspicious, malicious test fixture) that scan_specimen can audit.",
                 inputSchema: { type: "object", properties: {} },
@@ -213,6 +226,17 @@ export async function handleMcpRequest(
         let result: Record<string, unknown>;
         if (name === "scan_skill") {
           result = await callScanSkill(args, options.allowPath);
+        } else if (name === "scan_url") {
+          if (typeof args.url !== "string" || !args.url) {
+            throw new RpcError(-32602, "scan_url needs `url` (https GitHub repo/folder or raw file URL)");
+          }
+          let files: SkillFile[];
+          try {
+            files = await loadSkillUrl(args.url);
+          } catch (error) {
+            throw new RpcError(-32602, error instanceof Error ? error.message : String(error));
+          }
+          result = await callScanSkill({ files, dynamic: args.dynamic === true }, true);
         } else if (name === "list_specimens") {
           const specimens = Object.entries(SPECIMENS).map(([id, s]) => ({ id, ...s }));
           result = {

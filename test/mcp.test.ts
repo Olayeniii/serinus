@@ -59,7 +59,7 @@ test("MCP: initialize, tools/list, tools/call scan_skill on the malicious sample
   assert.equal(init.serverInfo.name, "serinus");
 
   const tools = (byId.get(2)?.result as { tools: { name: string }[] }).tools;
-  assert.deepEqual(tools.map((t) => t.name), ["scan_skill", "list_specimens", "scan_specimen"]);
+  assert.deepEqual(tools.map((t) => t.name), ["scan_skill", "scan_url", "list_specimens", "scan_specimen"]);
 
   const malicious = (byId.get(3)?.result as { structuredContent: { verdict: string; score: number } }).structuredContent;
   assert.equal(malicious.verdict, "MALICIOUS");
