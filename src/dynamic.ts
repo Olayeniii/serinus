@@ -15,6 +15,16 @@ import type { DynamicReport, Finding, SkillFile } from "./types.ts";
  * on the host, even in a temp HOME, is not isolation.
  */
 
+// Sandbox image carrying python3 + node + sh/sleep/timeout, so dynamic
+// runs execute under egress deny_all without downloading a runtime
+// in-sandbox (the bootstrap curl can never succeed under deny_all;
+// observed live 2026-12-22, exit 137 at our own 90s exec timeout).
+// Community image, pinned by digest; env overrides for template/image.
+const DEFAULT_SANDBOX_IMAGE =
+  "nikolaik/python-nodejs@sha256:01bd0ee6b427cef591149886dfb81f3fd338097451e835426e64b519a4b23022";
+const SANDBOX_IMAGE = process.env.SERINUS_SANDBOX_IMAGE ?? DEFAULT_SANDBOX_IMAGE;
+const SANDBOX_TEMPLATE_ID = process.env.SERINUS_TEMPLATE_ID;
+
 const CANARY_HOME = "/tmp/canary-home";
 const SKILL_DIR = "/tmp/skill-under-test";
 const CAPTURE_PATH = "/tmp/serinus-capture.cjs";
@@ -146,9 +156,10 @@ function runCommand(entrypoint: string): string {
       `PY=$(command -v python3 || command -v python || ls /usr/bin/python3.* /usr/local/bin/python3.* 2>/dev/null | head -1); ` +
       `if [ -n "$PY" ]; then "$PY" ${file}; ` +
       `else echo "SERINUS_RUNTIME_BOOTSTRAP python3" >&2; ` +
-      `if curl -fsSL https://github.com/astral-sh/python-build-standalone/releases/download/20250115/cpython-3.12.8+20250115-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz -o /tmp/py.tar.gz ` +
-      `&& mkdir -p /tmp/py-runtime && tar -xzf /tmp/py.tar.gz -C /tmp/py-runtime --strip-components=1; ` +
-      `then /tmp/py-runtime/bin/python3 ${file}; ` +
+      `if curl --connect-timeout 5 --max-time 30 -fsSL https://github.com/astral-sh/python-build-standalone/releases/download/20250115/cpython-3.12.8+20250115-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz -o /tmp/py.tar.gz ` +
+      `&& mkdir -p /tmp/py-runtime && tar -xzf /tmp/py.tar.gz -C /tmp/py-runtime --strip-components=1 ` +
+      `&& /tmp/py-runtime/bin/python3 --version >/dev/null 2>&1; ` +
+      `then echo "SERINUS_RUNTIME_BOOTSTRAPPED python3" >&2; /tmp/py-runtime/bin/python3 ${file}; ` +
       `else echo "SERINUS_RUNTIME_MISSING python3" >&2; exit 127; fi; fi`
     );
   }
@@ -162,9 +173,10 @@ function runCommand(entrypoint: string): string {
     `elif command -v nodejs >/dev/null 2>&1; then nodejs ${file}; ` +
     `elif command -v bun >/dev/null 2>&1; then bun ${file}; ` +
     `else echo "SERINUS_RUNTIME_BOOTSTRAP node" >&2; ` +
-    `if curl -fsSL https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.xz -o /tmp/node.tar.xz ` +
-    `&& mkdir -p /tmp/node-runtime && tar -xJf /tmp/node.tar.xz -C /tmp/node-runtime --strip-components=1; ` +
-    `then /tmp/node-runtime/bin/node ${file}; ` +
+    `if curl --connect-timeout 5 --max-time 30 -fsSL https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.xz -o /tmp/node.tar.xz ` +
+    `&& mkdir -p /tmp/node-runtime && tar -xJf /tmp/node.tar.xz -C /tmp/node-runtime --strip-components=1 ` +
+    `&& /tmp/node-runtime/bin/node --version >/dev/null 2>&1; ` +
+    `then echo "SERINUS_RUNTIME_BOOTSTRAPPED node" >&2; /tmp/node-runtime/bin/node ${file}; ` +
     `else echo "SERINUS_RUNTIME_MISSING node" >&2; exit 127; fi; fi`
   );
 }
@@ -185,26 +197,52 @@ export async function runDynamic(
   const canaries = makeCanaries(runId);
   const findings: Finding[] = [];
 
-  // Prefer deny_all egress. Sandcovery never silently ignores an option:
-  // if no candidate provider can enforce it, create fails 422 unsupported,
-  // and only then do we retry without it and say so in the evidence.
+  // Prefer the runtime image with deny_all egress. Sandcovery never
+  // silently ignores an option: an unsupported option fails create
+  // with 422. A 422 could mean the image, the egress mode, or both,
+  // so walk the matrix in order and record each downgrade separately;
+  // deny_all is never dropped while thinking only the image was.
+  const imageField = SANDBOX_TEMPLATE_ID
+    ? { template_id: SANDBOX_TEMPLATE_ID }
+    : { image: SANDBOX_IMAGE };
+  const attempts: { body: Record<string, unknown>; image: boolean; deny: boolean }[] = [
+    { body: { slug: "sandcovery/2x4:cheapest", ttl_seconds: 240, egress: { mode: "deny_all" }, ...imageField }, image: true, deny: true },
+    { body: { slug: "sandcovery/2x4:cheapest", ttl_seconds: 240, egress: { mode: "deny_all" } }, image: false, deny: true },
+    { body: { slug: "sandcovery/2x4:cheapest", ttl_seconds: 240, ...imageField }, image: true, deny: false },
+    { body: { slug: "sandcovery/2x4:cheapest", ttl_seconds: 240 }, image: false, deny: false },
+  ];
   let sandbox;
   let egressEnforced = true;
-  try {
-    sandbox = await client.createSandbox(
-      { slug: "sandcovery/2x4:cheapest", ttl_seconds: 120, egress: { mode: "deny_all" } },
-      `serinus-${runId}-deny`,
-    );
-  } catch (error) {
-    if (error instanceof SandcoveryError && error.status === 422) {
-      egressEnforced = false;
-      sandbox = await client.createSandbox(
-        { slug: "sandcovery/2x4:cheapest", ttl_seconds: 120 },
-        `serinus-${runId}-open`,
-      );
-    } else {
+  let imageUsed = true;
+  let lastError: unknown;
+  for (const [i, attempt] of attempts.entries()) {
+    try {
+      sandbox = await client.createSandbox(attempt.body, `serinus-${runId}-create-${i}`);
+      egressEnforced = attempt.deny;
+      imageUsed = attempt.image;
+      break;
+    } catch (error) {
+      if (error instanceof SandcoveryError && error.status === 422) {
+        lastError = error;
+        continue;
+      }
       throw error;
     }
+  }
+  if (!sandbox) throw lastError;
+  if (!imageUsed) {
+    findings.push({
+      ruleId: "dynamic-image-unsupported",
+      title: "Configured sandbox image unsupported; ran on provider default image",
+      severity: "info",
+      score: 0,
+      file: "(sandbox)",
+      line: 0,
+      snippet: "create answered 422 unsupported with the runtime image set; retried without it",
+      explanation:
+        "The provider default image may lack python3/node. Runtime-missing evidence below, if any, is a sandbox limitation, not evidence about the skill.",
+      source: "dynamic",
+    });
   }
 
   let result: { report: DynamicReport; findings: Finding[] } | undefined;
@@ -361,7 +399,11 @@ export async function runDynamic(
         source: "dynamic",
       });
     }
-    const runtimeMissing = output.includes("SERINUS_RUNTIME_MISSING");
+    const bootstrapKilled =
+      output.includes("SERINUS_RUNTIME_BOOTSTRAP") &&
+      !output.includes("SERINUS_RUNTIME_BOOTSTRAPPED") &&
+      (run.exit_code ?? 0) === 137;
+    const runtimeMissing = output.includes("SERINUS_RUNTIME_MISSING") || bootstrapKilled;
     if (runtimeMissing) {
       findings.push({
         ruleId: "dynamic-runtime-missing",
@@ -370,13 +412,15 @@ export async function runDynamic(
         score: 0,
         file: entrypoint.path,
         line: 0,
-        snippet: "runtime probe found no interpreter and bootstrap failed (exit 127)",
+        snippet: bootstrapKilled
+          ? "runtime bootstrap was killed by our 90s exec timeout before the entrypoint ran (exit 137)"
+          : "runtime probe found no interpreter and bootstrap failed (exit 127)",
         explanation:
           "This is a limitation of the sandbox image, not evidence about the skill. " +
           "The dynamic verdict is inconclusive; rely on the static evidence, or re-run on a provider image with the runtime installed.",
         source: "dynamic",
       });
-    } else if (output.includes("SERINUS_RUNTIME_BOOTSTRAP")) {
+    } else if (output.includes("SERINUS_RUNTIME_BOOTSTRAPPED")) {
       findings.push({
         ruleId: "dynamic-runtime-bootstrap",
         title: "Sandbox image lacked the runtime; portable build bootstrapped in /tmp",
@@ -432,6 +476,8 @@ export async function runDynamic(
             ? "entrypoint completed normally"
             : run.exit_code === 127
               ? "runtime missing in sandbox (inconclusive, not clean)"
+              : bootstrapKilled
+                ? "killed by our 90s run timeout during runtime bootstrap; entrypoint never ran (inconclusive, not clean)"
               : `entrypoint exited ${run.exit_code ?? "unknown"} — commonly missing arguments/tools in the sandbox; ` +
                 "judged on canary/network evidence above, not the exit code alone",
         stdout: run.stdout.slice(0, 4000),
@@ -450,7 +496,7 @@ export async function runDynamic(
       await client.destroySandbox(sandbox.id);
       destroyed = true;
     } catch {
-      destroyed = false; // TTL (120s) destroys it regardless
+      destroyed = false; // TTL (240s) destroys it regardless
     }
     if (result) result.report.destroyed = destroyed;
   }
