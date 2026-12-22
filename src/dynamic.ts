@@ -136,9 +136,20 @@ export function networkFailureLine(output: string): string | null {
 function runCommand(entrypoint: string): string {
   const file = `${SKILL_DIR}/${entrypoint}`;
   if (entrypoint.endsWith(".py")) {
+    // Bare provider images may have no Python either (observed live:
+    // python3 vanished from the image between 2026-12-16 and 2026-12-20,
+    // every Python entrypoint exit 127). Probe common names, then
+    // bootstrap a portable CPython into /tmp, mirroring the Node branch;
+    // under deny_all the download fails and the run reports
+    // runtime-missing honestly instead of "clean".
     return (
-      `if command -v python3 >/dev/null 2>&1; then python3 ${file}; ` +
-      `else echo "SERINUS_RUNTIME_MISSING python3" >&2; exit 127; fi`
+      `PY=$(command -v python3 || command -v python || ls /usr/bin/python3.* /usr/local/bin/python3.* 2>/dev/null | head -1); ` +
+      `if [ -n "$PY" ]; then "$PY" ${file}; ` +
+      `else echo "SERINUS_RUNTIME_BOOTSTRAP python3" >&2; ` +
+      `if curl -fsSL https://github.com/astral-sh/python-build-standalone/releases/download/20250115/cpython-3.12.8+20250115-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz -o /tmp/py.tar.gz ` +
+      `&& mkdir -p /tmp/py-runtime && tar -xzf /tmp/py.tar.gz -C /tmp/py-runtime --strip-components=1; ` +
+      `then /tmp/py-runtime/bin/python3 ${file}; ` +
+      `else echo "SERINUS_RUNTIME_MISSING python3" >&2; exit 127; fi; fi`
     );
   }
   if (entrypoint.endsWith(".sh")) return `sh ${file}`;
@@ -368,12 +379,12 @@ export async function runDynamic(
     } else if (output.includes("SERINUS_RUNTIME_BOOTSTRAP")) {
       findings.push({
         ruleId: "dynamic-runtime-bootstrap",
-        title: "Sandbox image had no Node; portable runtime bootstrapped in /tmp",
+        title: "Sandbox image lacked the runtime; portable build bootstrapped in /tmp",
         severity: "info",
         score: 0,
         file: entrypoint.path,
         line: 0,
-        snippet: "downloaded nodejs.org portable build inside the disposable sandbox",
+        snippet: "downloaded a portable runtime build inside the disposable sandbox",
         explanation:
           "Bare provider images may lack an interpreter. The bootstrap happens inside the sandbox only and is destroyed with it.",
         source: "dynamic",
